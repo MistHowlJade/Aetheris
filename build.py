@@ -15,7 +15,7 @@ def main() -> int:
         print("未安装 PyInstaller，请先运行：pip install pyinstaller")
         return 1
     cmd = [sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm",
-           "ShenQiLauncher.spec"]
+           "SpruceLauncher.spec"]
     print("运行：", " ".join(cmd))
     return subprocess.call(cmd)
 

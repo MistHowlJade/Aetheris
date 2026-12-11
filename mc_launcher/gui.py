@@ -33,7 +33,7 @@ class LauncherApp:
         self.events: queue.Queue = queue.Queue()
         self.busy = False
 
-        root.title("神启启动器")
+        root.title("云杉启动器")
         root.geometry("920x640")
         root.minsize(760, 520)
         root.configure(bg=BG)
@@ -82,7 +82,7 @@ class LauncherApp:
         root = self.root
         header = ttk.Frame(root)
         header.pack(fill="x", padx=16, pady=(14, 4))
-        ttk.Label(header, text="⛏  神启启动器", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text="⛏  云杉启动器", style="Title.TLabel").pack(side="left")
         self.login_status = ttk.Label(header, text="未登录", style="Muted.TLabel")
         self.login_status.pack(side="right")
 

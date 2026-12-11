@@ -1,4 +1,4 @@
-# 神启启动器（ShenQi Launcher）
+# 云杉启动器（Spruce Launcher）
 
 Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.2）。
 
@@ -88,7 +88,7 @@ pip install pyinstaller
 python build.py          # 产物在 dist/ 下
 ```
 
-三平台打包（推荐）：把本项目推到 GitHub 仓库的 `main` 分支（或手动运行 Actions 里的「构建三平台启动器」workflow），会在 windows / macos / ubuntu runner 上分别打包，产物上传为 Actions artifact 并自动发布到 GitHub Release（`ShenQiLauncher-windows.exe` / `ShenQiLauncher-macos.zip` / `ShenQiLauncher-linux`），直接下载对应平台文件即可。
+三平台打包（推荐）：把本项目推到 GitHub 仓库的 `main` 分支（或手动运行 Actions 里的「构建三平台启动器」workflow），会在 windows / macos / ubuntu runner 上分别打包，产物上传为 Actions artifact 并自动发布到 GitHub Release（`SpruceLauncher-windows.exe` / `SpruceLauncher-macos.zip` / `SpruceLauncher-linux`），直接下载对应平台文件即可。
 
 注意：产物**未签名**。Windows 可能弹 SmartScreen 提示，macOS 需要右键「打开」或自行做签名与公证（notarization）后才能顺畅分发。
 
@@ -112,7 +112,7 @@ mc_launcher/
   gui.py          Tkinter 深色界面
   cli.py          命令行入口
 tests/            单元测试（python -m unittest discover -s tests -v）
-ShenQiLauncher.spec / build.py / .github/workflows/build.yml   打包
+SpruceLauncher.spec / build.py / .github/workflows/build.yml   打包
 ```
 
 ## 已知限制

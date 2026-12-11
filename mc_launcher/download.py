@@ -9,7 +9,7 @@ from typing import Callable
 # progress(done_bytes, total_bytes_or_None, message)
 ProgressCallback = Callable[[int, "int | None", str], None]
 
-USER_AGENT = "shenqi-launcher/0.2.0"
+USER_AGENT = "spruce-launcher/0.2.0"
 
 
 def sha1_of(path: Path) -> str:

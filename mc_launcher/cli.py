@@ -360,8 +360,8 @@ def cmd_instances(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="shenqi-launcher",
-                                     description="神启启动器（ShenQi Launcher）：Minecraft Java 版全平台启动器（正版登录）")
+    parser = argparse.ArgumentParser(prog="spruce-launcher",
+                                     description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--game-dir", help="游戏目录（默认各平台 .minecraft）")
     common.add_argument("--memory", type=int, help="分配内存 MB")
