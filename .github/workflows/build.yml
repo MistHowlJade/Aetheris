@@ -1,0 +1,85 @@
+name: 构建三平台启动器
+
+# push 到 main 或手动触发时，在 Windows / macOS / Linux 上分别打包，
+# 产物既上传为 Actions artifact，也发布到 GitHub Release 供直接下载。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write   # 发布 Release 需要
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: SpruceLauncher-windows
+            asset: SpruceLauncher-windows.exe
+          - os: macos-latest
+            artifact: SpruceLauncher-macos
+            asset: SpruceLauncher-macos.zip
+          - os: ubuntu-latest
+            artifact: SpruceLauncher-linux
+            asset: SpruceLauncher-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 Tkinter（仅 Linux）
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+      - name: 安装打包工具与可选依赖
+        run: pip install pyinstaller keyring
+      - name: 运行单元测试
+        run: python -m unittest discover -s tests -v
+      - name: PyInstaller 打包
+        run: pyinstaller --clean --noconfirm SpruceLauncher.spec
+      - name: 整理产物文件名
+        shell: bash
+        run: |
+          set -e
+          case "${{ runner.os }}" in
+            Windows) cp dist/SpruceLauncher.exe "dist/${{ matrix.asset }}" ;;
+            macOS)   ditto -c -k --keepParent dist/SpruceLauncher.app "dist/${{ matrix.asset }}" ;;
+            Linux)   cp dist/SpruceLauncher "dist/${{ matrix.asset }}" && chmod +x "dist/${{ matrix.asset }}" ;;
+          esac
+          ls -lh "dist/${{ matrix.asset }}"
+      - name: 上传构建产物（未签名）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载三平台产物
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: 列出待发布文件
+        run: ls -lh release-assets/
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0-build.${{ github.run_number }}
+          name: 云杉启动器 v0.2.0（构建 ${{ github.run_number }}）
+          body: |
+            云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（Windows / macOS / Linux），Microsoft 正版登录。
+
+            下载对应平台文件即可运行（未签名：Windows 可能弹 SmartScreen 提示，
+            macOS 请解压后右键「打开」，Linux 需先 `chmod +x SpruceLauncher-linux`）。
+            正版登录需自备 Azure Client ID 并通过 Mojang 应用审核，见 README。
+          files: release-assets/*
+          fail_on_unmatched_files: true
