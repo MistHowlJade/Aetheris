@@ -1,0 +1,124 @@
+# 神启启动器（ShenQi Launcher）
+
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.2）。
+
+一个 Windows / macOS / Linux 通用的 **Minecraft Java 版**启动器，Python 3 标准库实现（Tkinter 界面），零强制依赖。支持 Microsoft 正版登录、官方版本下载与启动。
+
+> 本项目与 Mojang / Microsoft 无关。启动游戏需要你自己拥有 Minecraft Java 版正版账号；本启动器**不支持离线/盗版启动**。
+
+## 功能
+
+- **版本列表**：从 Mojang 官方 `version_manifest_v2.json` 获取，正式版/快照版可筛选，本地缓存（离线可看）。
+- **版本安装**：下载 version JSON、`client.jar`、libraries（按 OS rules 过滤）、natives 并解压、assets index 与全部 assets objects；每个文件做 **SHA1 校验**，已存在且校验通过的文件自动跳过（可重复运行做修复）。
+- **Java 检测**：按「设置路径 → `JAVA_HOME` → `PATH` → 常见安装路径」查找，显示版本；按版本 JSON 的 `javaVersion` 提示所需 Java 大版本（如 1.21+ 需要 Java 21）。也可以在界面点「下载 Java」或用 `java-download` 命令自动下载 Temurin JRE 8/17/21。
+- **Microsoft 正版登录**：OAuth 设备码流程 → Xbox Live → XSTS → Minecraft Services，并检查 entitlement（游戏所有权）与 profile。需要你自己配置 Azure Client ID（见下）。
+- **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
+- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份页签）；同时提供命令行入口便于调试与脚本化。
+- **Fabric**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中 Fabric 版本启动。
+- **Forge / NeoForge**：查询可用版本、下载官方 installer 并用 Java 运行 `--installClient`（需要本机 Java；installer 生成的版本随后在版本列表中选择启动）。
+- **Mod / 资源包 / 光影管理**：列表、导入本地文件、启用/禁用（`.disabled` 后缀）、删除；集成 **Modrinth** 搜索并按游戏版本+加载器下载兼容文件。
+- **多实例**：保存多个配置档案（名称、游戏版本、加载器、游戏目录、内存），一键切换。
+- **Java 自动下载**：从 Adoptium 下载 Temurin JRE 8/17/21 到游戏目录 `runtimes/` 并设为默认 Java（解压防路径穿越）。
+- **存档备份**：世界列表、一键 zip 备份、恢复（覆盖前自动备份当前世界）。
+
+## 快速开始
+
+需要 Python 3.10+（Windows/macOS 官网安装包自带 Tkinter；Linux 可能需要 `sudo apt install python3-tk`）。
+
+```bash
+cd minecraft-launcher
+python -m mc_launcher            # 启动图形界面
+```
+
+可选：安装 `keyring` 后，登录状态（refresh token）会存入系统钥匙串，下次免登录；不装则每次启动需重新走设备码登录，token 不落盘。
+
+```bash
+pip install keyring              # 可选
+```
+
+### 命令行用法
+
+```bash
+python -m mc_launcher list-versions --snapshots --limit 20   # 列出版本
+python -m mc_launcher install 1.21.4                          # 下载安装版本
+python -m mc_launcher java                                    # 检测 Java
+python -m mc_launcher login --client-id <你的ClientID>        # 正版登录测试
+python -m mc_launcher launch 1.21.4 --dry-run                 # 只打印启动命令（token 隐藏）
+python -m mc_launcher launch 1.21.4 --install                 # 登录并启动（未装自动装）
+python -m mc_launcher fabric install 1.21.4                   # 安装 Fabric（最新稳定 loader）
+python -m mc_launcher forge list 1.21.4                       # 查询 Forge 版本
+python -m mc_launcher neoforge install 21.4.140               # 运行 NeoForge installer（需 Java）
+python -m mc_launcher mods search sodium --game-version 1.21.4 --loader fabric
+python -m mc_launcher mods download sodium --game-version 1.21.4 --loader fabric
+python -m mc_launcher mods list --kind resourcepacks          # 资源包/光影同理
+python -m mc_launcher backup create 我的世界                   # 备份存档
+python -m mc_launcher java-download 21                        # 下载 Temurin JRE 21
+python -m mc_launcher instances add 生存服 --game-version 1.21.4 --loader fabric
+```
+
+常用参数：`--game-dir` 游戏目录、`--memory` 内存 MB、`--java` Java 路径、`--client-id` Azure Client ID（也可用环境变量 `MC_LAUNCHER_CLIENT_ID`）。
+
+## 配置 Microsoft Client ID（正版登录必需）
+
+第三方启动器登录 Minecraft 必须使用自己注册的 Azure 应用，且该应用需要通过 Mojang 的审核才能调用 Minecraft Services API（未审核的应用登录时会报 `Invalid app registration` 一类错误）。步骤：
+
+1. 打开 [Azure 门户](https://portal.azure.com/) →「Microsoft Entra ID」→「应用注册」→「新注册」。
+2. 名称随意；**受支持的账户类型**选「任何组织目录中的帐户和个人 Microsoft 帐户」。
+3. 注册后在「身份验证」中开启「**允许公共客户端流**」（设备码流程需要），无需添加重定向 URI，也**不要**创建客户端密码（本启动器不用）。
+4. 在「API 权限」中添加 Microsoft Graph 的委托权限 `XboxLive.signin`（如列表中没有，可先保存，登录 scope 中已声明）。
+5. 复制「概述」页的**应用程序(客户端) ID**，填入启动器界面的 Client ID 输入框，或用 `--client-id` / 环境变量 `MC_LAUNCHER_CLIENT_ID` 传入。Client ID 不是机密，可以公开。
+6. **申请 Mojang 审核**：按 [Minecraft 官方第三方启动器说明](https://help.minecraft.net/hc/en-us/articles/16254801392141) 提交应用审核表单；审核通过前，Minecraft Services 登录接口会拒绝你的应用。这是所有第三方启动器都要走的流程，无法绕过。
+
+登录时启动器会显示一个设备码并打开 `https://www.microsoft.com/link`，在浏览器输入代码并用拥有 Java 版的 Microsoft 账号登录即可。
+
+### Token 安全说明
+
+- access token 只保存在内存，不写日志、不写配置文件。
+- refresh token 仅在安装了 `keyring` 时存入系统钥匙串（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service）；未安装则不持久化。
+- 配置文件（`config.json`，位于各平台用户配置目录的 `mc-launcher/` 下）只存游戏目录、内存、Client ID 等非敏感设置。
+
+## 打包成桌面程序
+
+PyInstaller **不能交叉编译**：在哪个系统打包，就得到哪个系统的程序。当前开发环境（Linux）只能产出 Linux 版；Windows `.exe` 与 macOS `.app` 请用仓库自带的 GitHub Actions 在对应 runner 上构建。
+
+本机打包：
+
+```bash
+pip install pyinstaller
+python build.py          # 产物在 dist/ 下
+```
+
+三平台打包（推荐）：把本项目推到 GitHub 仓库的 `main` 分支（或手动运行 Actions 里的「构建三平台启动器」workflow），会在 windows / macos / ubuntu runner 上分别打包，产物上传为 Actions artifact 并自动发布到 GitHub Release（`ShenQiLauncher-windows.exe` / `ShenQiLauncher-macos.zip` / `ShenQiLauncher-linux`），直接下载对应平台文件即可。
+
+注意：产物**未签名**。Windows 可能弹 SmartScreen 提示，macOS 需要右键「打开」或自行做签名与公证（notarization）后才能顺畅分发。
+
+## 项目结构
+
+```
+mc_launcher/
+  config.py       配置持久化（JSON）
+  rules.py        Mojang rules 判断
+  manifest.py     官方版本清单获取/缓存/解析
+  download.py     带 SHA1 校验的下载
+  installer.py    版本安装（libraries/natives/assets）
+  java_detect.py  Java 检测与版本解析
+  auth.py         Microsoft 设备码登录全流程
+  launch.py       classpath/启动命令构造与启动
+  modloaders.py   Fabric / Forge / NeoForge
+  content.py      Mod/资源包/光影管理 + Modrinth
+  instances.py    多实例/配置档案
+  backup.py       存档备份/恢复
+  java_download.py Adoptium Temurin 自动下载
+  gui.py          Tkinter 深色界面
+  cli.py          命令行入口
+tests/            单元测试（python -m unittest discover -s tests -v）
+ShenQiLauncher.spec / build.py / .github/workflows/build.yml   打包
+```
+
+## 已知限制
+
+- Fabric 已完整支持；Forge / NeoForge 通过官方 installer 安装（需本机 Java），installer 的实际运行结果取决于其官方程序，未在所有版本上逐一验证。Quilt 暂未支持。
+- Java 自动下载提供 Temurin JRE 8/17/21；较新游戏版本需要 Java 21 或更高。
+- 正版登录依赖你自己的 Azure Client ID 及 Mojang 应用审核（见上）。
+- 打包产物未做代码签名/公证。
+- 极旧版本（1.5 以前）的 assets 布局与旧式 natives 处理未做专门兼容，重点保证 1.12+ 至最新版的启动命令构造。

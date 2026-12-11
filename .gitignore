@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.egg-info/
+.minecraft/
+mc-launcher-cache/
+*.part
+runtimes/
+backups/

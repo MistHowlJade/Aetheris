@@ -1,0 +1,514 @@
+"""命令行入口：版本 / 登录 / 启动 / 加载器 / Mod / 备份 / 实例 / Java 下载。
+
+用法示例：
+  python -m mc_launcher list-versions --snapshots --limit 20
+  python -m mc_launcher install 1.21.4
+  python -m mc_launcher launch 1.21.4 --dry-run   # 只打印命令（隐藏 token）
+  python -m mc_launcher fabric install 1.21.4      # 安装 Fabric
+  python -m mc_launcher mods search sodium --game-version 1.21.4 --loader fabric
+  python -m mc_launcher backup create 我的世界
+  python -m mc_launcher java-download 21           # 下载 Temurin JRE 21
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .auth import AuthError, AuthProfile, MicrosoftAuth
+from .config import LauncherConfig
+from .installer import install_version, is_installed, load_installed_version_json
+from .java_detect import find_java, required_java_major
+from .launch import build_launch_command, launch_game, mask_command
+from .manifest import fetch_manifest
+
+KIND_LABELS = {"mods": "Mod", "resourcepacks": "资源包",
+               "shaderpacks": "光影包"}
+
+
+def _progress(done: int, total: int, msg: str) -> None:
+    pct = int(done * 100 / total) if total else 100
+    print(f"\r[{pct:3d}%] {done}/{total} {msg[:60]:<60}", end="", flush=True)
+
+
+def _byte_progress(done: int, total, msg: str) -> None:
+    if total:
+        print(f"\r[{int(done * 100 / total):3d}%] "
+              f"{done / 1048576:.1f}/{total / 1048576:.1f} MB {msg[:40]:<40}",
+              end="", flush=True)
+    else:
+        print(f"\r已下载 {done / 1048576:.1f} MB {msg[:40]:<40}",
+              end="", flush=True)
+
+
+def _config(args) -> LauncherConfig:
+    cfg = LauncherConfig.load()
+    if getattr(args, "game_dir", None):
+        cfg.game_dir = args.game_dir
+    if getattr(args, "memory", None):
+        cfg.memory_mb = args.memory
+    if getattr(args, "java", None):
+        cfg.java_path = args.java
+    if getattr(args, "client_id", None):
+        cfg.client_id = args.client_id
+    return cfg.validate()
+
+
+def _login(cfg: LauncherConfig) -> AuthProfile:
+    auth = MicrosoftAuth(cfg.effective_client_id())
+    profile = None
+    try:
+        profile = auth.login_with_stored_refresh()
+    except AuthError:
+        profile = None
+    if profile:
+        print(f"已登录：{profile.masked()}")
+        return profile
+
+    def show_code(dc) -> None:
+        print(f"请在浏览器打开 {dc.verification_uri}，输入代码：{dc.user_code}")
+        print("等待登录完成…（Ctrl+C 取消）")
+
+    profile = auth.login_with_device_code(show_code)
+    print(f"登录成功：{profile.masked()}")
+    if not auth.store.persistent:
+        print("提示：未安装 keyring，登录状态不会保存，下次需重新登录。")
+    return profile
+
+
+def cmd_list_versions(args) -> int:
+    cfg = _config(args)
+    manifest = fetch_manifest(cfg.game_path, use_cache=args.offline,
+                              max_age_seconds=0 if args.refresh else 3600)
+    print(f"最新正式版：{manifest.latest_release}  最新快照：{manifest.latest_snapshot}")
+    versions = manifest.filter(show_snapshots=args.snapshots)
+    for v in versions[:args.limit]:
+        mark = "（已安装）" if is_installed(cfg.game_path, v.id) else ""
+        print(f"{v.id}\t{v.type}\t{v.release_time[:10]}{mark}")
+    return 0
+
+
+def cmd_install(args) -> int:
+    cfg = _config(args)
+
+    def progress(done: int, total: int, msg: str) -> None:
+        pct = int(done * 100 / total) if total else 100
+        print(f"\r[{pct:3d}%] {done}/{total} {msg[:60]:<60}", end="", flush=True)
+
+    result = install_version(args.version, cfg.game_path, progress=progress,
+                             include_assets=not args.skip_assets)
+    print(f"\n安装完成：{result.version_id}（新下载 {result.downloaded} 个文件，"
+          f"跳过已存在 {result.skipped} 个）")
+    return 0
+
+
+def cmd_java(args) -> int:
+    cfg = _config(args)
+    info = find_java(cfg.java_path)
+    if not info:
+        print("未检测到 Java。请安装对应版本 Java（较新游戏版本需要 Java 21 或更高）后重试，"
+              "或用 --java 指定路径。")
+        return 1
+    print(f"Java 路径：{info.path}\n版本：{info.version}（major={info.major}）")
+    return 0
+
+
+def cmd_login(args) -> int:
+    cfg = _config(args)
+    _login(cfg)
+    return 0
+
+
+def cmd_launch(args) -> int:
+    cfg = _config(args)
+    cfg.selected_version = args.version
+    version_json = load_installed_version_json(cfg.game_path, args.version)
+    # --dry-run 只需 version JSON 即可打印命令，不要求已下载完整游戏
+    if version_json is None or (not args.dry_run
+                                and not is_installed(cfg.game_path, args.version)):
+        if args.install:
+            cmd_install(argparse.Namespace(
+                version=args.version, game_dir=args.game_dir, memory=args.memory,
+                java=args.java, client_id=args.client_id, skip_assets=False))
+            version_json = load_installed_version_json(cfg.game_path, args.version)
+        else:
+            print(f"版本 {args.version} 尚未安装，请先运行："
+                  f"python -m mc_launcher install {args.version}"
+                  "（或加 --install 自动安装）")
+            return 1
+
+    required = required_java_major(version_json)
+    java = find_java(cfg.java_path, required_major=required)
+    java_path = java.path if java else (cfg.java_path or "java")
+    if java and required and (java.major or 0) < required:
+        print(f"警告：该版本需要 Java {required}+，当前检测到 Java {java.version}，"
+              "游戏可能无法启动。")
+    elif not java and not args.dry_run:
+        print("未检测到 Java，请先安装对应版本 Java 后重试（较新游戏版本需要 Java 21 或更高）。")
+        return 1
+
+    if args.dry_run:
+        # 仅打印命令结构，token 为占位符，不启动、不绕过正版验证
+        profile = AuthProfile(name="<你的角色名>", uuid="<uuid>",
+                              access_token="<access-token>")
+        command = build_launch_command(version_json, cfg, profile, java_path)
+        print(mask_command(command, profile))
+        return 0
+
+    profile = _login(cfg)
+    command = build_launch_command(version_json, cfg, profile, java_path)
+    print(f"正在启动 Minecraft {args.version}…（日志："
+          f"{cfg.game_path / 'logs' / 'mc-launcher-latest.log'}）")
+    return launch_game(command, cfg.game_path, on_line=print)
+
+
+# ---------- v0.2：加载器 ----------
+def cmd_fabric(args) -> int:
+    from . import modloaders
+    cfg = _config(args)
+    if args.action == "list-loaders":
+        loaders = modloaders.list_fabric_loaders(args.game_version)
+        for item in loaders[:args.limit]:
+            mark = "（稳定版）" if item.get("stable") else ""
+            print(f"{item.get('version')}{mark}")
+        return 0
+    result = modloaders.install_fabric(
+        cfg.game_path, args.game_version,
+        loader_version=args.loader_version, progress=_progress)
+    print(f"\nFabric 安装完成：{result.version_id}")
+    print(f"启动：python -m mc_launcher launch {result.version_id}")
+    return 0
+
+
+def cmd_forge(args) -> int:
+    from . import modloaders
+    cfg = _config(args)
+    if args.action == "list":
+        for item in modloaders.list_forge_versions(args.game_version):
+            print(f"{item['version']}\t{item.get('kind', '')}")
+        return 0
+    java = find_java(cfg.java_path)
+    result = modloaders.install_forge(
+        cfg.game_path, args.game_version, args.forge_version,
+        java_path=java.path if java else cfg.java_path, progress=_progress)
+    print(f"\nForge installer 已运行完成（退出码 {result}），"
+          "请在版本列表中选择生成的 forge 版本启动。")
+    return 0
+
+
+def cmd_neoforge(args) -> int:
+    from . import modloaders
+    cfg = _config(args)
+    if args.action == "list":
+        for version in modloaders.list_neoforge_versions(args.game_version):
+            print(version)
+        return 0
+    java = find_java(cfg.java_path)
+    result = modloaders.install_neoforge(
+        cfg.game_path, args.neoforge_version,
+        java_path=java.path if java else cfg.java_path, progress=_progress)
+    print(f"\nNeoForge installer 已运行完成（退出码 {result}），"
+          "请在版本列表中选择生成的 neoforge 版本启动。")
+    return 0
+
+
+# ---------- v0.2：Mod / 资源包 / 光影 ----------
+def _find_content(cfg, kind: str, name: str):
+    from .content import list_content
+    for item in list_content(cfg.game_path, kind):
+        if item.name == name or item.path.name == name:
+            return item
+    return None
+
+
+def cmd_mods(args) -> int:
+    from . import content
+    cfg = _config(args)
+    kind = getattr(args, "kind", "mods")
+    if args.action == "list":
+        items = content.list_content(cfg.game_path, kind)
+        if not items:
+            print(f"{KIND_LABELS[kind]}文件夹为空："
+                  f"{content.content_dir(cfg.game_path, kind)}")
+        for item in items:
+            state = "启用" if item.enabled else "禁用"
+            print(f"[{state}] {item.name}\t{item.size / 1024:.0f} KB")
+        return 0
+    if args.action == "import":
+        dest = content.import_content(cfg.game_path, kind, Path(args.file))
+        print(f"已导入：{dest}")
+        return 0
+    if args.action in ("toggle", "delete"):
+        item = _find_content(cfg, kind, args.name)
+        if item is None:
+            print(f"找不到{KIND_LABELS[kind]}：{args.name}")
+            return 1
+        if args.action == "toggle":
+            dest = content.toggle_content(item.path)
+            print(f"已{'启用' if not dest.name.endswith('.disabled') else '禁用'}："
+                  f"{dest.name}")
+        else:
+            content.delete_content(item.path)
+            print(f"已删除：{item.name}")
+        return 0
+    if args.action == "search":
+        hits = content.search_modrinth(
+            args.query, game_version=args.game_version, loader=args.loader,
+            project_type=args.type, limit=args.limit)
+        if not hits:
+            print("没有找到匹配的项目。")
+        for hit in hits:
+            print(f"{hit['slug']}\t{hit['title']}\t下载量 {hit.get('downloads', 0)}")
+            if hit.get("description"):
+                print(f"    {hit['description'][:100]}")
+        return 0
+    if args.action == "download":
+        dest = content.download_modrinth(
+            args.project, cfg.game_path, game_version=args.game_version,
+            loader=args.loader, kind=content.modrinth_kind(args.type),
+            progress=_byte_progress)
+        print(f"\n下载完成：{dest}")
+        return 0
+    return 1
+
+
+# ---------- v0.2：存档备份 ----------
+def cmd_backup(args) -> int:
+    from . import backup
+    cfg = _config(args)
+    if args.action == "list-worlds":
+        worlds = backup.list_worlds(cfg.game_path)
+        if not worlds:
+            print("saves 文件夹里没有世界存档。")
+        for world in worlds:
+            print(f"{world['name']}\t{world['size'] / 1048576:.1f} MB")
+        return 0
+    if args.action == "create":
+        path = backup.backup_world(cfg.game_path, args.world)
+        print(f"备份完成：{path}")
+        return 0
+    if args.action == "list":
+        backups = backup.list_backups(cfg.game_path)
+        if not backups:
+            print("暂无备份。")
+        for item in backups:
+            print(f"{item['name']}\t{item['size'] / 1048576:.1f} MB")
+        return 0
+    if args.action == "restore":
+        path = backup.restore_backup(cfg.game_path, Path(args.file),
+                                     overwrite=args.overwrite)
+        print(f"恢复完成：{path}")
+        return 0
+    return 1
+
+
+# ---------- v0.2：Java 自动下载 ----------
+def cmd_java_download(args) -> int:
+    from .java_download import download_java
+    cfg = _config(args)
+    runtimes = (Path(args.runtimes_dir) if args.runtimes_dir
+                else cfg.game_path / "runtimes")
+    java_path = download_java(args.major, runtimes, progress=_byte_progress)
+    print(f"\nJava {args.major} 已就绪：{java_path}")
+    cfg.java_path = str(java_path)
+    cfg.save()
+    print("已写入配置，下次启动自动使用。")
+    return 0
+
+
+# ---------- v0.2：多实例 ----------
+def cmd_instances(args) -> int:
+    from .instances import Instance, InstanceStore
+    store = InstanceStore()
+    if args.action == "list":
+        active = store.active()
+        if not store.list():
+            print("暂无实例，用 instances add 创建。")
+        for inst in store.list():
+            mark = "（当前）" if active and active.name == inst.name else ""
+            print(f"{inst.name}{mark}\t{inst.game_version}\t{inst.loader}"
+                  f"\t{inst.memory_mb} MB")
+        return 0
+    if args.action == "add":
+        inst = Instance(name=args.name, game_version=args.game_version or "",
+                        loader=args.loader,
+                        loader_version=args.loader_version or "",
+                        game_dir=args.instance_dir or "",
+                        memory_mb=args.memory or 2048)
+        store.add(inst, overwrite=args.overwrite)
+        print(f"实例已保存：{inst.name}")
+        return 0
+    if args.action == "remove":
+        store.remove(args.name)
+        print(f"实例已删除：{args.name}")
+        return 0
+    if args.action == "use":
+        inst = store.set_active(args.name)
+        cfg = LauncherConfig.load()
+        cfg.selected_version = inst.version_id()
+        cfg.loader = inst.loader
+        cfg.loader_version = inst.loader_version
+        cfg.memory_mb = inst.memory_mb
+        if inst.game_dir:
+            cfg.game_dir = inst.game_dir
+        if inst.java_path:
+            cfg.java_path = inst.java_path
+        cfg.save()
+        print(f"已切换到实例：{inst.name}（版本 {inst.version_id()}）")
+        return 0
+    return 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="shenqi-launcher",
+                                     description="神启启动器（ShenQi Launcher）：Minecraft Java 版全平台启动器（正版登录）")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--game-dir", help="游戏目录（默认各平台 .minecraft）")
+    common.add_argument("--memory", type=int, help="分配内存 MB")
+    common.add_argument("--java", help="Java 可执行文件路径")
+    common.add_argument("--client-id", help="Azure 应用 Client ID")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("list-versions", parents=[common], help="列出官方版本")
+    p.add_argument("--snapshots", action="store_true", help="包含快照版")
+    p.add_argument("--limit", type=int, default=30)
+    p.add_argument("--offline", action="store_true", help="只用本地缓存")
+    p.add_argument("--refresh", action="store_true", help="强制联网刷新")
+    p.set_defaults(func=cmd_list_versions)
+
+    p = sub.add_parser("install", parents=[common], help="下载安装某版本")
+    p.add_argument("version")
+    p.add_argument("--skip-assets", action="store_true", help="跳过 assets（仅调试）")
+    p.set_defaults(func=cmd_install)
+
+    p = sub.add_parser("launch", parents=[common], help="登录并启动游戏")
+    p.add_argument("version")
+    p.add_argument("--dry-run", action="store_true", help="只打印启动命令（隐藏 token）")
+    p.add_argument("--install", action="store_true", help="未安装时先自动安装")
+    p.set_defaults(func=cmd_launch)
+
+    p = sub.add_parser("java", parents=[common], help="检测 Java")
+    p.set_defaults(func=cmd_java)
+
+    p = sub.add_parser("login", parents=[common], help="Microsoft 正版登录测试")
+    p.set_defaults(func=cmd_login)
+
+    # --- Fabric / Forge / NeoForge ---
+    p = sub.add_parser("fabric", parents=[common], help="Fabric 加载器")
+    fsub = p.add_subparsers(dest="action", required=True)
+    fp = fsub.add_parser("list-loaders", parents=[common], help="列出 loader 版本")
+    fp.add_argument("--game-version")
+    fp.add_argument("--limit", type=int, default=20)
+    fp = fsub.add_parser("install", parents=[common], help="为某游戏版本安装 Fabric")
+    fp.add_argument("game_version")
+    fp.add_argument("--loader-version", help="默认最新稳定版")
+    p.set_defaults(func=cmd_fabric)
+
+    p = sub.add_parser("forge", parents=[common], help="Forge 加载器")
+    fsub = p.add_subparsers(dest="action", required=True)
+    fp = fsub.add_parser("list", parents=[common], help="查询 Forge 版本")
+    fp.add_argument("game_version")
+    fp = fsub.add_parser("install", parents=[common],
+                         help="下载并运行 Forge installer（需要 Java）")
+    fp.add_argument("game_version")
+    fp.add_argument("forge_version")
+    p.set_defaults(func=cmd_forge)
+
+    p = sub.add_parser("neoforge", parents=[common], help="NeoForge 加载器")
+    fsub = p.add_subparsers(dest="action", required=True)
+    fp = fsub.add_parser("list", parents=[common], help="查询 NeoForge 版本")
+    fp.add_argument("game_version")
+    fp = fsub.add_parser("install", parents=[common],
+                         help="下载并运行 NeoForge installer（需要 Java）")
+    fp.add_argument("neoforge_version")
+    p.set_defaults(func=cmd_neoforge)
+
+    # --- Mod / 资源包 / 光影 ---
+    p = sub.add_parser("mods", parents=[common],
+                       help="Mod/资源包/光影管理与 Modrinth 搜索下载")
+    msub = p.add_subparsers(dest="action", required=True)
+    for action, help_text in (("list", "列出已安装内容"),
+                              ("toggle", "启用/禁用"),
+                              ("delete", "删除")):
+        mp = msub.add_parser(action, parents=[common], help=help_text)
+        mp.add_argument("--kind", default="mods",
+                        choices=["mods", "resourcepacks", "shaderpacks"])
+        if action != "list":
+            mp.add_argument("name")
+    mp = msub.add_parser("import", parents=[common], help="导入本地文件")
+    mp.add_argument("file")
+    mp.add_argument("--kind", default="mods",
+                    choices=["mods", "resourcepacks", "shaderpacks"])
+    mp = msub.add_parser("search", parents=[common], help="在 Modrinth 搜索")
+    mp.add_argument("query")
+    mp.add_argument("--game-version")
+    mp.add_argument("--loader", choices=["fabric", "forge", "neoforge", "quilt"])
+    mp.add_argument("--type", default="mod",
+                    choices=["mod", "resourcepack", "shader"])
+    mp.add_argument("--limit", type=int, default=20)
+    mp = msub.add_parser("download", parents=[common],
+                         help="从 Modrinth 下载兼容版本")
+    mp.add_argument("project", help="项目 slug 或 ID")
+    mp.add_argument("--game-version")
+    mp.add_argument("--loader", choices=["fabric", "forge", "neoforge", "quilt"])
+    mp.add_argument("--type", default="mod",
+                    choices=["mod", "resourcepack", "shader"])
+    p.set_defaults(func=cmd_mods)
+
+    # --- 存档备份 ---
+    p = sub.add_parser("backup", parents=[common], help="存档备份与恢复")
+    bsub = p.add_subparsers(dest="action", required=True)
+    bsub.add_parser("list-worlds", parents=[common], help="列出世界存档")
+    bp = bsub.add_parser("create", parents=[common], help="备份某世界")
+    bp.add_argument("world")
+    bsub.add_parser("list", parents=[common], help="列出备份")
+    bp = bsub.add_parser("restore", parents=[common], help="恢复备份 zip")
+    bp.add_argument("file")
+    bp.add_argument("--overwrite", action="store_true",
+                    help="覆盖现有世界（覆盖前自动备份当前世界）")
+    p.set_defaults(func=cmd_backup)
+
+    # --- Java 自动下载 ---
+    p = sub.add_parser("java-download", parents=[common],
+                       help="下载 Adoptium Temurin JRE（8/17/21）")
+    p.add_argument("major", type=int, choices=[8, 17, 21])
+    p.add_argument("--runtimes-dir", help="存放目录（默认游戏目录/runtimes）")
+    p.set_defaults(func=cmd_java_download)
+
+    # --- 多实例 ---
+    p = sub.add_parser("instances", parents=[common], help="多实例/配置档案")
+    isub = p.add_subparsers(dest="action", required=True)
+    isub.add_parser("list", parents=[common], help="列出实例")
+    ip = isub.add_parser("add", parents=[common], help="新建/保存实例")
+    ip.add_argument("name")
+    ip.add_argument("--game-version")
+    ip.add_argument("--loader", default="vanilla",
+                    choices=["vanilla", "fabric", "forge", "neoforge", "quilt"])
+    ip.add_argument("--loader-version")
+    ip.add_argument("--instance-dir", help="实例游戏目录（留空自动分配）")
+    ip.add_argument("--overwrite", action="store_true")
+    ip = isub.add_parser("remove", parents=[common], help="删除实例")
+    ip.add_argument("name")
+    ip = isub.add_parser("use", parents=[common], help="切换到某实例")
+    ip.add_argument("name")
+    p.set_defaults(func=cmd_instances)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except AuthError as exc:
+        print(f"登录失败：{exc}", file=sys.stderr)
+        return 2
+    except (RuntimeError, ValueError, FileExistsError, FileNotFoundError) as exc:
+        print(f"出错：{exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\n已取消。", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
