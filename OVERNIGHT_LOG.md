@@ -108,3 +108,37 @@
   已修复并重新推送（见 git 历史），构建结果待核实。
 - workflow 里 Release 名称/tag 仍写 v0.2.0（集成无 workflows 权限，
   需浏览器更新）；产物文件名不受影响。
+- 构建 #8 成功（commit 7d25da1）：三平台测试+打包全过，Release
+  v0.2.0-build.8 发布（tag 名为 workflow 写死，实际代码 v0.6.0）：
+  windows.exe 14.5MB / macos.zip 12.7MB / linux 35.2MB。
+  https://github.com/MistHowlJade/Spruce-Launcher/releases/tag/v0.2.0-build.8
+
+## 对标 PCL2/HMCL 批次 1+2（2026-12-13 晚）— 整合包 + 下载增强（v0.7/v0.8）
+- 新增 ROADMAP.md：PCL2/HMCL 对标清单（账号/版本加载器/下载/整合包
+  内容/实例存档/诊断体验），✅/🟡/⬜/🚫 诚实标注，批次 1+2 已勾选。
+- v0.7 整合包（mc_launcher/modpack.py）：mrpack 解析安装（files 下载
+  sha1/sha512 校验、多源切换、env 过滤、overrides/client-overrides
+  防穿越、依赖记录+自动装加载器、建实例）；本地 zip 识别 mrpack/
+  CurseForge manifest/普通 .minecraft 结构；CF 无直链无 API key 生成
+  pending-downloads.json，有 key 走官方 API；GUI 整合包页签；
+  CLI modpack info/install/import。修复空 InstanceStore 因 __len__
+  假值被忽略的 bug（测试污染真实 instances.json，已清理）。
+- v0.8 下载增强（download.py 重写，旧 API 兼容）：BMCLAPI 镜像重写
+  （Mojang 元数据/client/libraries/assets、Fabric/Forge/NeoForge/
+  Quilt meta+maven；登录/Modrinth/CF/Adoptium/promotions 不覆盖）；
+  DownloadEngine 多线程（进度/速度/ETA/暂停/取消）；Range+.part
+  断点续传；installer 文件补全与修复（check/repair，dry-run 报告，
+  asset index 缺失时 assets_unchecked 诚实标注）；配置
+  download_source/download_threads；GUI 下载页签；CLI download
+  source/file、repair、--source/--threads。
+- 测试：新增 test_modpack.py 13 个 + test_download.py 16 个（本地
+  构造 fixture、mock 下载、127.0.0.1 HTTP 服务器验 Range/并发），
+  全套 174 个通过（原 145）；CLI 冒烟（modpack import/instances/
+  download source/repair dry-run JSON）与 Xvfb GUI 冒烟（11 页签）
+  通过。
+- 版本升 0.8.0（__init__/pyproject/README/CHANGELOG v0.7+v0.8）。
+- 未验证：真实 mrpack/CF 整合包联网下载、BMCLAPI 镜像真实拉取
+  （仅 URL 重写规则+本地服务器验证）、Quilt 自动安装（未实现，
+  记录依赖）、Forge/NeoForge installer 在整合包流程中的真实运行。
+- 推送与 Release 见下方追加记录（tag v0.2.0-build.N 为 workflow
+  写死文案，无法经集成修改，实际代码版本以 __init__ 为准）。

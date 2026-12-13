@@ -212,6 +212,8 @@ class LauncherApp:
         self._build_screenshots_tab(notebook)
         self._build_options_tab(notebook)
         self._build_datapacks_tab(notebook)
+        self._build_modpack_tab(notebook)
+        self._build_download_tab(notebook)
 
     # ---------- 小工具 ----------
     def log(self, message: str) -> None:
@@ -266,7 +268,16 @@ class LauncherApp:
         cfg.loader = self.loader_var.get().strip() or "vanilla"
         cfg.loader_version = self.loader_version_var.get().strip()
         cfg.show_snapshots = bool(self.snapshot_var.get())
+        if hasattr(self, "source_var"):
+            cfg.download_source = self.source_var.get().strip() or "official"
+        if hasattr(self, "threads_var"):
+            try:
+                cfg.download_threads = int(self.threads_var.get())
+            except Exception:
+                pass
         cfg.validate()
+        from .download import set_download_source
+        set_download_source(cfg.download_source)
         try:
             cfg.save()
         except OSError as exc:
@@ -325,7 +336,8 @@ class LauncherApp:
 
         def work() -> None:
             manifest = fetch_manifest(cfg.game_path,
-                                      max_age_seconds=0 if force else 3600)
+                                      max_age_seconds=0 if force else 3600,
+                                      source=cfg.download_source)
             self.events.put(("versions", manifest))
             self.log(f"版本列表已更新：最新正式版 {manifest.latest_release}，"
                      f"最新快照 {manifest.latest_snapshot}")
@@ -380,7 +392,9 @@ class LauncherApp:
             result = install_version(
                 version, cfg.game_path,
                 progress=lambda d, t, m: self.events.put(("progress", (d, t, m))),
-                manifest=self.manifest)
+                manifest=self.manifest, workers=cfg.download_threads,
+                source=cfg.download_source,
+                on_engine=lambda e: setattr(self, "_engine", e))
             self.log(f"安装完成：新下载 {result.downloaded} 个，"
                      f"跳过 {result.skipped} 个。")
         self._run_async(work)
@@ -1396,6 +1410,216 @@ class LauncherApp:
         except Exception as exc:
             self.log(f"出错：{exc}")
         self.refresh_datapacks()
+
+    # ---------- v0.7：整合包页签 ----------
+    def _build_modpack_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="整合包")
+        ttk.Label(tab, text="一键安装整合包（Modrinth .mrpack / "
+                            "CurseForge zip / 普通 .minecraft 结构 zip）",
+                  style="Muted.TLabel").pack(anchor="w", pady=(8, 6))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(0, 6))
+        self.modpack_path_var = tk.StringVar()
+        ttk.Entry(row, textvariable=self.modpack_path_var).pack(
+            side="left", fill="x", expand=True)
+        ttk.Button(row, text="选择文件…",
+                   command=self._browse_modpack).pack(side="left", padx=(6, 0))
+        row2 = ttk.Frame(tab)
+        row2.pack(fill="x", pady=(0, 6))
+        ttk.Label(row2, text="实例名（留空用整合包名）").pack(side="left")
+        self.modpack_name_var = tk.StringVar()
+        ttk.Entry(row2, textvariable=self.modpack_name_var, width=24).pack(
+            side="left", padx=(6, 12))
+        self.modpack_no_loader_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(row2, text="不自动装游戏/加载器",
+                        variable=self.modpack_no_loader_var).pack(side="left")
+        row3 = ttk.Frame(tab)
+        row3.pack(fill="x", pady=(0, 6))
+        ttk.Button(row3, text="查看信息",
+                   command=self.modpack_info_async).pack(side="left")
+        ttk.Button(row3, text="一键安装整合包", style="Accent.TButton",
+                   command=self.modpack_install_async).pack(
+                       side="left", padx=(8, 0))
+        ttk.Label(tab, text="CurseForge 整合包无直链时需 API key"
+                            "（环境变量 CURSEFORGE_API_KEY），否则生成"
+                            "待下载清单 pending-downloads.json。",
+                  style="Muted.TLabel", wraplength=760).pack(
+                      anchor="w", pady=(0, 6))
+        self.modpack_text = tk.Text(tab, height=12, bg="#14171c",
+                                    fg="#c9d1d9", borderwidth=0,
+                                    font=("TkFixedFont", 9),
+                                    state="disabled")
+        self.modpack_text.pack(fill="both", expand=True)
+
+    def _browse_modpack(self) -> None:
+        from tkinter import filedialog
+        chosen = filedialog.askopenfilename(filetypes=[
+            ("整合包", "*.mrpack *.zip"), ("所有文件", "*.*")])
+        if chosen:
+            self.modpack_path_var.set(chosen)
+            self.modpack_info_async()
+
+    def _modpack_show(self, text: str) -> None:
+        def show() -> None:
+            self.modpack_text.configure(state="normal")
+            self.modpack_text.delete("1.0", "end")
+            self.modpack_text.insert("end", text)
+            self.modpack_text.configure(state="disabled")
+        self.events.put(("call", show))
+
+    def modpack_info_async(self) -> None:
+        path = self.modpack_path_var.get().strip()
+        if not path:
+            self.log("请先选择整合包文件。")
+            return
+
+        def work() -> None:
+            from . import modpack as mp
+            info = mp.parse_modpack(Path(path))
+            client = info.client_files()
+            lines = [
+                f"格式：{info.format}",
+                f"名称：{info.name}  版本：{info.version or '未知'}",
+                f"Minecraft：{info.minecraft_version or '未知'}  "
+                f"加载器：{info.loader} {info.loader_version}",
+                f"文件：共 {len(info.files)} 个（客户端需 {len(client)} 个，"
+                f"可直链下载 {sum(1 for f in client if f.downloads)} 个）",
+            ]
+            if info.summary:
+                lines.append(f"简介：{info.summary}")
+            if info.overrides_dirs:
+                lines.append(f"overrides：{', '.join(info.overrides_dirs)}")
+            self._modpack_show("\n".join(lines))
+        self._run_async(work)
+
+    def modpack_install_async(self) -> None:
+        path = self.modpack_path_var.get().strip()
+        if not path:
+            self.log("请先选择整合包文件。")
+            return
+        cfg = self._collect_config()
+        name = self.modpack_name_var.get().strip() or None
+        no_loader = bool(self.modpack_no_loader_var.get())
+
+        def work() -> None:
+            from . import modpack as mp
+            self.log(f"开始安装整合包：{path}")
+            java = find_java(cfg.java_path)
+            result = mp.install_modpack(
+                Path(path), cfg.game_path, instance_name=name,
+                install_loader=not no_loader,
+                java_path=java.path if java else cfg.java_path,
+                memory_mb=cfg.memory_mb, workers=cfg.download_threads,
+                source=cfg.download_source,
+                curseforge_api_key=mp.curseforge_api_key_from_env(),
+                progress=self._progress_cb,
+                on_engine=lambda e: setattr(self, "_engine", e))
+            self._modpack_show(result.summary())
+            self.log(result.summary())
+            self.events.put(("call", self._apply_version_filter))
+        self._run_async(work)
+
+    # ---------- v0.8：下载管理页签 ----------
+    def _build_download_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="下载")
+        ttk.Label(tab, text="下载源与并发（安装版本/整合包/修复共用；"
+                            "中断后 .part 自动断点续传）",
+                  style="Muted.TLabel").pack(anchor="w", pady=(8, 8))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Label(row, text="下载源").pack(side="left")
+        self.source_var = tk.StringVar(value=self.cfg.download_source)
+        ttk.Combobox(row, textvariable=self.source_var, width=16,
+                     state="readonly",
+                     values=["official", "bmclapi"]).pack(
+                         side="left", padx=(6, 12))
+        ttk.Label(row, text="official=官方，bmclapi=BMCLAPI 镜像"
+                            "（国内加速；登录/Modrinth 等不走镜像）",
+                  style="Muted.TLabel").pack(side="left")
+        row2 = ttk.Frame(tab)
+        row2.pack(fill="x", pady=(0, 6))
+        ttk.Label(row2, text="并发线程").pack(side="left")
+        self.threads_var = tk.IntVar(value=self.cfg.download_threads)
+        ttk.Spinbox(row2, textvariable=self.threads_var, from_=1, to=64,
+                    width=6).pack(side="left", padx=(6, 12))
+        ttk.Button(row2, text="保存下载设置",
+                   command=self._save_download_settings).pack(side="left")
+        row3 = ttk.Frame(tab)
+        row3.pack(fill="x", pady=(10, 6))
+        ttk.Label(row3, text="文件补全与修复（按启动页所选版本校验 "
+                             "client/libraries/assets）").pack(side="left")
+        row4 = ttk.Frame(tab)
+        row4.pack(fill="x", pady=(0, 6))
+        self.repair_dry_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(row4, text="只检查不下载（dry-run）",
+                        variable=self.repair_dry_var).pack(side="left")
+        ttk.Button(row4, text="检查 / 修复版本文件",
+                   command=self.repair_async).pack(side="left", padx=(12, 0))
+        row5 = ttk.Frame(tab)
+        row5.pack(fill="x", pady=(10, 6))
+        ttk.Label(row5, text="当前下载任务控制：").pack(side="left")
+        ttk.Button(row5, text="暂停", command=self._engine_pause).pack(
+            side="left", padx=(6, 0))
+        ttk.Button(row5, text="继续", command=self._engine_resume).pack(
+            side="left", padx=(6, 0))
+        ttk.Button(row5, text="取消", command=self._engine_cancel).pack(
+            side="left", padx=(6, 0))
+        self.download_status = ttk.Label(
+            tab, text="就绪（进度见启动页进度条与日志）",
+            style="Muted.TLabel", wraplength=760)
+        self.download_status.pack(anchor="w", pady=(8, 0))
+        self._engine = None
+
+    def _save_download_settings(self) -> None:
+        cfg = self._collect_config()
+        self.log(f"下载设置已保存：源={cfg.download_source}，"
+                 f"并发线程={cfg.download_threads}")
+
+    def _engine_pause(self) -> None:
+        if getattr(self, "_engine", None) is not None:
+            self._engine.pause()
+            self.log("下载已暂停（点「继续」恢复）。")
+        else:
+            self.log("当前没有进行中的下载任务。")
+
+    def _engine_resume(self) -> None:
+        if getattr(self, "_engine", None) is not None:
+            self._engine.resume()
+            self.log("下载已继续。")
+
+    def _engine_cancel(self) -> None:
+        if getattr(self, "_engine", None) is not None:
+            self._engine.cancel()
+            self.log("正在取消下载（.part 保留，可续传）。")
+
+    def repair_async(self) -> None:
+        cfg = self._collect_config()
+        version = cfg.selected_version
+        if not version:
+            self.log("请先在启动页选择版本。")
+            return
+        dry_run = bool(self.repair_dry_var.get())
+
+        def work() -> None:
+            from .installer import repair_version
+            self.log(f"{'检查' if dry_run else '修复'}版本 {version} 文件…")
+            report = repair_version(
+                version, cfg.game_path, progress=self._progress_cb,
+                dry_run=dry_run, workers=cfg.download_threads,
+                source=cfg.download_source,
+                on_engine=lambda e: setattr(self, "_engine", e))
+            self.log(report.summary())
+            for entry in report.needs_repair[:20]:
+                label = "缺失" if entry.status == "missing" else "损坏/不符"
+                self.log(f"  [{label}] "
+                         f"{entry.item.label or entry.item.dest.name}")
+            if dry_run and report.needs_repair:
+                self.log("dry-run 未下载；取消勾选后点按钮即可自动修复。")
+        self._run_async(work)
 
 
 def main() -> int:

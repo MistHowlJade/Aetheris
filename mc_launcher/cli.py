@@ -12,6 +12,10 @@
   python -m mc_launcher options set renderDistance 16
   python -m mc_launcher datapacks list 我的世界
   python -m mc_launcher mods check                  # Mod 依赖/冲突检查
+  python -m mc_launcher modpack info pack.mrpack    # 查看整合包信息
+  python -m mc_launcher modpack install pack.mrpack # 一键安装整合包
+  python -m mc_launcher download source bmclapi     # 切换 BMCLAPI 镜像源
+  python -m mc_launcher repair 1.21.4 --dry-run     # 文件补全检查/修复
 """
 from __future__ import annotations
 
@@ -55,7 +59,14 @@ def _config(args) -> LauncherConfig:
         cfg.java_path = args.java
     if getattr(args, "client_id", None):
         cfg.client_id = args.client_id
-    return cfg.validate()
+    if getattr(args, "source", None):
+        cfg.download_source = args.source
+    if getattr(args, "threads", None):
+        cfg.download_threads = args.threads
+    cfg.validate()
+    from .download import set_download_source
+    set_download_source(cfg.download_source)
+    return cfg
 
 
 def _login(cfg: LauncherConfig) -> AuthProfile:
@@ -100,7 +111,9 @@ def cmd_install(args) -> int:
         print(f"\r[{pct:3d}%] {done}/{total} {msg[:60]:<60}", end="", flush=True)
 
     result = install_version(args.version, cfg.game_path, progress=progress,
-                             include_assets=not args.skip_assets)
+                             include_assets=not args.skip_assets,
+                             workers=cfg.download_threads,
+                             source=cfg.download_source)
     print(f"\n安装完成：{result.version_id}（新下载 {result.downloaded} 个文件，"
           f"跳过已存在 {result.skipped} 个）")
     return 0
@@ -595,6 +608,106 @@ def cmd_datapacks(args) -> int:
     return 1
 
 
+# ---------- v0.7：整合包 ----------
+def cmd_modpack(args) -> int:
+    from . import modpack as mp
+    cfg = _config(args)
+    if args.action == "info":
+        info = mp.parse_modpack(Path(args.file))
+        if args.json:
+            import json
+            print(json.dumps(info.to_dict(), ensure_ascii=False, indent=2))
+            return 0
+        print(f"格式：{info.format}")
+        print(f"名称：{info.name}  版本：{info.version or '未知'}")
+        if info.summary:
+            print(f"简介：{info.summary}")
+        if info.author:
+            print(f"作者：{info.author}")
+        print(f"Minecraft：{info.minecraft_version or '未知'}  "
+              f"加载器：{info.loader} {info.loader_version}")
+        client = info.client_files()
+        print(f"文件：共 {len(info.files)} 个（客户端需 "
+              f"{len(client)} 个，其中可直链下载 "
+              f"{sum(1 for f in client if f.downloads)} 个）")
+        if info.overrides_dirs:
+            print(f"overrides：{', '.join(info.overrides_dirs)}")
+        if info.format == "curseforge" and any(
+                not f.downloads for f in client):
+            print("提示：CurseForge 文件无直链，需 API key"
+                  "（环境变量 CURSEFORGE_API_KEY）才能自动下载，"
+                  "否则安装时生成待下载清单。")
+        return 0
+    # install / import
+    from .java_detect import find_java
+    java = find_java(cfg.java_path)
+    result = mp.install_modpack(
+        Path(args.file), cfg.game_path,
+        instance_name=args.name, install_loader=not args.no_loader,
+        java_path=java.path if java else cfg.java_path,
+        memory_mb=args.memory or cfg.memory_mb,
+        workers=cfg.download_threads, source=cfg.download_source,
+        curseforge_api_key=mp.curseforge_api_key_from_env(),
+        progress=_progress)
+    print()
+    print(result.summary())
+    print(f"启动：先在实例页签切换到「{result.instance.name}」，"
+          "或用该实例的游戏目录启动对应版本。")
+    return 0
+
+
+# ---------- v0.8：下载源 / 文件修复 ----------
+def cmd_download(args) -> int:
+    cfg = _config(args)
+    if args.action == "source":
+        if args.value:
+            cfg.download_source = args.value
+            cfg.validate()
+            cfg.save()
+            from .download import set_download_source
+            set_download_source(cfg.download_source)
+            print(f"下载源已切换为：{cfg.download_source}"
+                  f"{'（BMCLAPI 镜像）' if cfg.download_source == 'bmclapi' else '（官方）'}")
+        else:
+            print(f"当前下载源：{cfg.download_source}"
+                  f"{'（BMCLAPI 镜像）' if cfg.download_source == 'bmclapi' else '（官方）'}，"
+                  f"并发线程：{cfg.download_threads}")
+            print("切换：python -m mc_launcher download source bmclapi|official")
+        return 0
+    if args.action == "file":
+        from .download import download_file
+        dest = download_file(args.url, Path(args.dest), sha1=args.sha1,
+                             sha512=args.sha512, progress=_byte_progress,
+                             source=cfg.download_source)
+        print(f"\n已下载：{dest}（{dest.stat().st_size} 字节）")
+        return 0
+    return 1
+
+
+def cmd_repair(args) -> int:
+    from .installer import repair_version
+    cfg = _config(args)
+    report = repair_version(
+        args.version, cfg.game_path, progress=_progress,
+        include_assets=not args.skip_assets, dry_run=args.dry_run,
+        workers=cfg.download_threads, source=cfg.download_source)
+    if args.json:
+        import json
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print()
+        print(report.summary())
+        for entry in report.needs_repair[:50]:
+            label = "缺失" if entry.status == "missing" else "损坏/不符"
+            print(f"  [{label}] {entry.item.label or entry.item.dest.name}"
+                  f"（{entry.item.kind or 'file'}）")
+        if len(report.needs_repair) > 50:
+            print(f"  …另有 {len(report.needs_repair) - 50} 个")
+        if args.dry_run and report.needs_repair:
+            print("dry-run 未下载任何文件；去掉 --dry-run 即自动修复。")
+    return 0 if report.healthy or not args.dry_run else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spruce-launcher",
                                      description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
@@ -603,6 +716,10 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--memory", type=int, help="分配内存 MB")
     common.add_argument("--java", help="Java 可执行文件路径")
     common.add_argument("--client-id", help="Azure 应用 Client ID")
+    common.add_argument("--source", choices=["official", "bmclapi"],
+                        help="下载源：官方 / BMCLAPI 镜像")
+    common.add_argument("--threads", type=int,
+                        help="并发下载线程数（默认配置值，初始 8）")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("list-versions", parents=[common], help="列出官方版本")
@@ -819,6 +936,48 @@ def build_parser() -> argparse.ArgumentParser:
         dp_.add_argument("world")
         dp_.add_argument("name")
     p.set_defaults(func=cmd_datapacks)
+
+    # --- 整合包 ---
+    p = sub.add_parser("modpack", parents=[common],
+                       help="整合包一键安装/导入（mrpack/CurseForge/普通 zip）")
+    psub = p.add_subparsers(dest="action", required=True)
+    pp = psub.add_parser("info", parents=[common], help="查看整合包信息")
+    pp.add_argument("file")
+    pp.add_argument("--json", action="store_true", help="输出 JSON")
+    for action, help_text in (("install", "一键安装整合包（建实例+下载+装加载器）"),
+                              ("import", "导入本地整合包（同 install）")):
+        pp = psub.add_parser(action, parents=[common], help=help_text)
+        pp.add_argument("file")
+        pp.add_argument("--name", help="实例名（默认用整合包名）")
+        pp.add_argument("--no-loader", action="store_true",
+                        help="只装整合包文件，不自动装游戏/加载器")
+    p.set_defaults(func=cmd_modpack)
+
+    # --- 下载源 ---
+    p = sub.add_parser("download", parents=[common],
+                       help="下载源切换（官方/BMCLAPI）与单文件下载")
+    dlsub = p.add_subparsers(dest="action", required=True)
+    dp2 = dlsub.add_parser("source", parents=[common],
+                           help="查看/切换下载源（持久保存）")
+    dp2.add_argument("value", nargs="?", choices=["official", "bmclapi"])
+    dp2 = dlsub.add_parser("file", parents=[common],
+                           help="下载单个文件（断点续传+哈希校验）")
+    dp2.add_argument("url")
+    dp2.add_argument("dest")
+    dp2.add_argument("--sha1")
+    dp2.add_argument("--sha512")
+    p.set_defaults(func=cmd_download)
+
+    # --- 文件补全与修复 ---
+    p = sub.add_parser("repair", parents=[common],
+                       help="校验并修复版本文件（client/libraries/assets）")
+    p.add_argument("version")
+    p.add_argument("--dry-run", action="store_true",
+                   help="只报告缺失/损坏，不下载")
+    p.add_argument("--skip-assets", action="store_true",
+                   help="跳过 assets 检查")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_repair)
     return parser
 
 

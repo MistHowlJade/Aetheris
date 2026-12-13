@@ -31,7 +31,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable
 
-from .download import USER_AGENT, download_file, fetch_json
+from .download import USER_AGENT, download_file, fetch_json, fetch_text
 from .installer import (InstallProgress, InstallResult, client_jar_path,
                         install_version, version_dir)
 
@@ -48,9 +48,7 @@ ByteProgress = Callable[[int, "int | None", str], None]
 
 
 def _fetch_text(url: str, timeout: float = 30.0) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+    return fetch_text(url, timeout=timeout)
 
 
 # ---------------------------------------------------------------- Fabric

@@ -43,6 +43,8 @@ class LauncherConfig:
     loader: str = "vanilla"            # vanilla/fabric/forge/neoforge
     loader_version: str = ""
     show_snapshots: bool = False
+    download_source: str = "official"  # official / bmclapi（BMCLAPI 镜像）
+    download_threads: int = 8          # 并发下载线程数 1-64
     window_width: int = 854
     window_height: int = 480
 
@@ -50,6 +52,13 @@ class LauncherConfig:
         self.memory_mb = max(512, min(int(self.memory_mb), 65536))
         self.window_width = max(320, int(self.window_width))
         self.window_height = max(240, int(self.window_height))
+        source = str(self.download_source or "official").strip().lower()
+        self.download_source = "bmclapi" if source in (
+            "bmclapi", "bmcl", "mirror") else "official"
+        try:
+            self.download_threads = max(1, min(int(self.download_threads), 64))
+        except (TypeError, ValueError):
+            self.download_threads = 8
         return self
 
     @property

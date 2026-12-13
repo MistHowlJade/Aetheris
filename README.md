@@ -1,6 +1,8 @@
 # 云杉启动器（Spruce Launcher）
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.6）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.8）。
+
+对标 PCL2/HMCL 的功能清单与差距见 [ROADMAP.md](ROADMAP.md)。
 
 一个 Windows / macOS / Linux 通用的 **Minecraft Java 版**启动器，Python 3 标准库实现（Tkinter 界面），零强制依赖。支持 Microsoft 正版登录、官方版本下载与启动。
 
@@ -13,7 +15,9 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.6）�
 - **Java 检测**：按「设置路径 → `JAVA_HOME` → `PATH` → 常见安装路径」查找，显示版本；按版本 JSON 的 `javaVersion` 提示所需 Java 大版本（如 1.21+ 需要 Java 21）。也可以在界面点「下载 Java」或用 `java-download` 命令自动下载 Temurin JRE 8/17/21。
 - **Microsoft 正版登录**：OAuth 设备码流程 → Xbox Live → XSTS → Minecraft Services，并检查 entitlement（游戏所有权）与 profile。需要你自己配置 Azure Client ID（见下）。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
-- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包页签）；同时提供命令行入口便于调试与脚本化。
+- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载页签）；同时提供命令行入口便于调试与脚本化。
+- **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge 并创建实例；Quilt 记录依赖待手动装）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
+- **下载增强**：官方 / **BMCLAPI 镜像**源切换（覆盖 Mojang 元数据与 client、libraries、assets、Fabric/Forge/NeoForge/Quilt 的 meta 与 maven；登录、Modrinth、CurseForge、Adoptium 不走镜像）；多线程并发下载引擎（1–64 线程，聚合进度/速度/ETA，可暂停/取消）；断点续传（Range + `.part`）；文件补全与修复（按 version JSON 校验 client/libraries/natives/assets 缺失或哈希不符，dry-run 只报告）。
 - **Fabric**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中 Fabric 版本启动。
 - **Forge / NeoForge**：查询可用版本、下载官方 installer 并用 Java 运行 `--installClient`（需要本机 Java；installer 生成的版本随后在版本列表中选择启动）。
 - **Mod / 资源包 / 光影管理**：列表、导入本地文件、启用/禁用（`.disabled` 后缀）、删除；集成 **Modrinth** 搜索并按游戏版本+加载器下载兼容文件。
@@ -75,6 +79,12 @@ python -m mc_launcher datapacks worlds                        # 列出世界
 python -m mc_launcher datapacks import 我的世界 cool-pack.zip  # 导入数据包到某世界
 python -m mc_launcher datapacks list 我的世界                  # 列出该世界数据包
 python -m mc_launcher mods check                              # Mod 依赖/冲突检查（可加 --json）
+python -m mc_launcher modpack info pack.mrpack                # 查看整合包信息（--json）
+python -m mc_launcher modpack install pack.mrpack             # 一键安装整合包（建实例+下载+装加载器）
+python -m mc_launcher modpack import cf-pack.zip --no-loader  # 导入本地整合包（不自动装加载器）
+python -m mc_launcher download source bmclapi                 # 切换 BMCLAPI 镜像源（official 切回官方）
+python -m mc_launcher repair 1.21.4 --dry-run                 # 检查版本文件缺失/损坏（去掉 --dry-run 自动修复）
+python -m mc_launcher install 1.21.4 --source bmclapi --threads 16  # 镜像源+16 线程并发安装
 ```
 
 常用参数：`--game-dir` 游戏目录、`--memory` 内存 MB、`--java` Java 路径、`--client-id` Azure Client ID（也可用环境变量 `MC_LAUNCHER_CLIENT_ID`）。
@@ -120,7 +130,7 @@ mc_launcher/
   config.py       配置持久化（JSON）
   rules.py        Mojang rules 判断
   manifest.py     官方版本清单获取/缓存/解析
-  download.py     带 SHA1 校验的下载
+  download.py     下载引擎（哈希校验/断点续传/多线程/BMCLAPI 镜像）
   installer.py    版本安装（libraries/natives/assets）
   java_detect.py  Java 检测与版本解析
   auth.py         Microsoft 设备码登录全流程
@@ -136,6 +146,7 @@ mc_launcher/
   options.py      options.txt 解析/校验/备份
   datapacks.py    按世界的数据包管理
   modcheck.py     Mod 依赖/冲突检查（Fabric/Quilt/Forge/NeoForge）
+  modpack.py      整合包安装/导入（mrpack/CurseForge/普通 zip）
   gui.py          Tkinter 深色界面
   cli.py          命令行入口
 tests/            单元测试（python -m unittest discover -s tests -v）
@@ -144,7 +155,8 @@ SpruceLauncher.spec / build.py / .github/workflows/build.yml   打包
 
 ## 已知限制
 
-- Fabric 已完整支持；Forge / NeoForge 通过官方 installer 安装（需本机 Java），installer 的实际运行结果取决于其官方程序，未在所有版本上逐一验证。Quilt 暂未支持。
+- Fabric 已完整支持；Forge / NeoForge 通过官方 installer 安装（需本机 Java），installer 的实际运行结果取决于其官方程序，未在所有版本上逐一验证。Quilt 可记录依赖但暂无自动安装（见 ROADMAP）。
+- CurseForge 整合包的 Mod 文件需要 API key 才能通过官方 API 自动下载；无 key 时生成待下载清单需手动补齐。
 - Java 自动下载提供 Temurin JRE 8/17/21；较新游戏版本需要 Java 21 或更高。
 - 正版登录依赖你自己的 Azure Client ID 及 Mojang 应用审核（见上）。
 - 打包产物未做代码签名/公证。

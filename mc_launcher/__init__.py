@@ -1,4 +1,4 @@
-"""云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（v0.6）。"""
+"""云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（v0.8）。"""
 
-__version__ = "0.6.0"
+__version__ = "0.8.0"
 LAUNCHER_NAME = "spruce-launcher"

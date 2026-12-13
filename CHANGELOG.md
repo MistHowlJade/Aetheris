@@ -1,5 +1,39 @@
 # 更新日志
 
+## v0.8.0（2026-12-13）
+- 下载增强：BMCLAPI 镜像源切换（配置 download_source + GUI 下载页签
+  + CLI `download source` / `--source`；URL 重写覆盖 piston-meta/
+  piston-data/launchermeta/launcher、resources.download→/assets、
+  libraries.minecraft.net 与 Fabric/Forge/NeoForge/Quilt maven→/maven、
+  Fabric/Quilt meta；登录/Modrinth/CurseForge/Adoptium/Forge
+  promotions 不走镜像，诚实标注）。
+- 多线程并发下载引擎 DownloadEngine：任务队列、1–64 worker、聚合
+  进度/速度/ETA、pause/resume/cancel；版本安装与整合包下载接入，
+  旧 download_file 签名兼容。GUI 下载页签（源/线程设置、暂停/继续/
+  取消、修复入口），CLI `--threads`。
+- 断点续传：.part + Range 请求，服务器回 206 追加、回 200 重下，
+  哈希失败删 .part，取消保留 .part。
+- 文件补全与修复：按 version JSON 校验 client/libraries/natives/
+  asset index/assets objects 缺失或哈希不符并重下，dry-run 报告
+  （CLI `repair <版本> [--dry-run] [--json]`，退出码区分健康与否）。
+- 新增 ROADMAP.md：PCL2/HMCL 对标清单、现状/差距/计划，批次勾选。
+- 单元测试增至 174 个（本地 HTTP 服务器验续传/并发，修复全流程）。
+
+## v0.7.0（2026-12-13）
+- 整合包一键安装：Modrinth .mrpack 解析（modrinth.index.json）、
+  files 并发下载 + sha1/sha512 校验 + 多下载源自动切换、env
+  client/server 过滤、overrides/client-overrides 解压防路径穿越、
+  dependencies 记录 Minecraft/Fabric/Forge/Quilt/NeoForge 并尽量
+  调用现有安装逻辑自动装（Quilt 暂手动）、自动创建实例。
+- 本地整合包 zip 导入：自动识别 mrpack / CurseForge manifest.json /
+  普通 .minecraft 结构（顶层单目录包裹自动剥离）。
+- CurseForge manifest 基础解析：files projectID/fileID、modLoaders、
+  overrides；有直链字段直接下载，有 API key（CURSEFORGE_API_KEY）
+  走官方 API，无 key 明确提示并生成 pending-downloads.json 待下载
+  清单。
+- GUI 新增「整合包」页签（选文件/看信息/一键安装）；CLI
+  `modpack info/install/import`。
+
 ## v0.6.0（2026-12-13）
 - 数据包管理：按世界列出/导入（校验 pack.mcmeta）/启用/禁用/删除
   saves/<世界>/datapacks 数据包（zip 与文件夹形式，防路径穿越）；

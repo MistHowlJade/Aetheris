@@ -58,7 +58,8 @@ def cache_path(game_dir: Path) -> Path:
 
 
 def fetch_manifest(game_dir: Path | None = None, use_cache: bool = False,
-                   max_age_seconds: float = 3600) -> Manifest:
+                   max_age_seconds: float = 3600,
+                   source: str | None = None) -> Manifest:
     """优先联网拉取并写缓存；use_cache 或联网失败时回退到缓存。"""
     cache = cache_path(game_dir) if game_dir else None
     if use_cache and cache and cache.is_file():
@@ -70,7 +71,7 @@ def fetch_manifest(game_dir: Path | None = None, use_cache: bool = False,
         except (OSError, json.JSONDecodeError, KeyError):
             pass
     try:
-        data = fetch_json(MANIFEST_URL)
+        data = fetch_json(MANIFEST_URL, source=source)
     except Exception:
         if cache and cache.is_file():   # 离线时用旧缓存兜底
             return Manifest.from_dict(json.loads(cache.read_text(encoding="utf-8")))
