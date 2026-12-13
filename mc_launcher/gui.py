@@ -207,6 +207,8 @@ class LauncherApp:
         self._build_content_tab(notebook)
         self._build_instances_tab(notebook)
         self._build_backup_tab(notebook)
+        self._build_servers_tab(notebook)
+        self._build_crash_tab(notebook)
 
     # ---------- 小工具 ----------
     def log(self, message: str) -> None:
@@ -380,7 +382,7 @@ class LauncherApp:
                      f"跳过 {result.skipped} 个。")
         self._run_async(work)
 
-    def launch_async(self) -> None:
+    def launch_async(self, server: str | None = None) -> None:
         cfg = self._collect_config()
         version = cfg.selected_version
         if not version:
@@ -407,7 +409,8 @@ class LauncherApp:
                 return
             if required and (java.major or 0) < required:
                 self.log(f"警告：该版本需要 Java {required}+，当前为 {java.version}。")
-            command = build_launch_command(version_json, cfg, profile, java.path)
+            command = build_launch_command(version_json, cfg, profile,
+                                           java.path, server=server)
             self.log(f"正在启动 Minecraft {version}（Java {java.version}）…")
             code = launch_game(command, cfg.game_path, on_line=self.log)
             self.log(f"游戏已退出，退出码 {code}。")
@@ -830,6 +833,188 @@ class LauncherApp:
         delete_backup(self._backups[sel[0]]["path"])
         self.log("备份已删除。")
         self.refresh_backup()
+
+    # ---------- 服务器列表 / 延迟页签 ----------
+    def _build_servers_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="服务器")
+        form = ttk.Frame(tab)
+        form.pack(fill="x", pady=(8, 6))
+        ttk.Label(form, text="名称").pack(side="left")
+        self.server_name_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.server_name_var, width=18).pack(
+            side="left", padx=(4, 10))
+        ttk.Label(form, text="地址 host[:port]").pack(side="left")
+        self.server_addr_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.server_addr_var, width=30).pack(
+            side="left", padx=(4, 10))
+        ttk.Button(form, text="添加收藏",
+                   command=self.add_server).pack(side="left")
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(0, 6))
+        for text, cmd in (("检测全部延迟", self.ping_servers_async),
+                          ("一键加入选中服务器", self.join_server),
+                          ("删除选中", self.delete_server),
+                          ("刷新", self.refresh_servers)):
+            ttk.Button(row, text=text, command=cmd).pack(side="left",
+                                                         padx=(0, 8))
+        self.server_list = tk.Listbox(tab, height=14, bg="#14171c", fg=FG,
+                                      borderwidth=0, highlightthickness=0)
+        self.server_list.pack(fill="both", expand=True)
+        self._server_entries: list = []
+        self.refresh_servers()
+
+    def refresh_servers(self, statuses=None) -> None:
+        from .servers import ServerStore
+        self._server_entries = ServerStore().list()
+        self.server_list.delete(0, "end")
+        if not self._server_entries:
+            self.server_list.insert("end", "（暂无收藏，在上方填写名称和地址添加）")
+            return
+        for i, entry in enumerate(self._server_entries):
+            line = f"{entry.name}    {entry.address}"
+            if statuses and i < len(statuses):
+                st = statuses[i]
+                if st.online:
+                    latency = (f"{st.latency_ms:.0f} ms"
+                               if st.latency_ms is not None else "延迟未知")
+                    players = (f"  玩家 {st.players_online}/{st.players_max}"
+                               if st.players_online is not None else "")
+                    motd = st.motd.splitlines()[0] if st.motd else ""
+                    line += f"    ● 在线 {latency}{players}  {st.version_name}  {motd}"
+                else:
+                    line += f"    ○ 离线：{st.error}"
+            self.server_list.insert("end", line)
+
+    def _selected_server(self):
+        sel = self.server_list.curselection()
+        if not sel or sel[0] >= len(self._server_entries):
+            self.log("请先选择一个收藏服务器。")
+            return None
+        return self._server_entries[sel[0]]
+
+    def add_server(self) -> None:
+        from .servers import ServerError, ServerStore
+        try:
+            entry = ServerStore().add(self.server_name_var.get(),
+                                      self.server_addr_var.get(),
+                                      overwrite=True)
+        except ServerError as exc:
+            self.log(f"添加服务器失败：{exc}")
+            return
+        self.log(f"已收藏服务器：{entry.name}（{entry.address}）")
+        self.server_name_var.set("")
+        self.server_addr_var.set("")
+        self.refresh_servers()
+
+    def delete_server(self) -> None:
+        entry = self._selected_server()
+        if entry is None:
+            return
+        from .servers import ServerStore
+        ServerStore().remove(entry.name)
+        self.log(f"已删除收藏服务器：{entry.name}")
+        self.refresh_servers()
+
+    def ping_servers_async(self) -> None:
+        from .servers import ServerStore, ping_many
+        entries = ServerStore().list()
+        if not entries:
+            self.log("暂无收藏服务器。")
+            return
+
+        def work() -> None:
+            self.log(f"正在检测 {len(entries)} 个服务器延迟…")
+            statuses = ping_many([e.address for e in entries])
+            for entry, status in zip(entries, statuses):
+                self.log(f"{entry.name}：{status.summary()}")
+            self.events.put(("call", lambda: self.refresh_servers(statuses)))
+        self._run_async(work)
+
+    def join_server(self) -> None:
+        entry = self._selected_server()
+        if entry is None:
+            return
+        self.log(f"准备加入服务器 {entry.name}（{entry.address}）…")
+        self.launch_async(server=entry.address)
+
+    # ---------- 崩溃日志分析页签 ----------
+    def _build_crash_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="崩溃分析")
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        for text, cmd in (("分析最新崩溃", self.analyze_latest_crash),
+                          ("分析选中日志", self.analyze_selected_crash),
+                          ("刷新列表", self.refresh_crash_files)):
+            ttk.Button(row, text=text, command=cmd).pack(side="left",
+                                                         padx=(0, 8))
+        ttk.Label(row, text="本地规则分析，不上传日志；证据自动隐藏 token",
+                  style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        self.crash_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+                                     borderwidth=0, highlightthickness=0)
+        self.crash_list.pack(fill="x", pady=(0, 6))
+        self.crash_list.bind("<Double-Button-1>",
+                             lambda _e: self.analyze_selected_crash())
+        frame = ttk.Frame(tab)
+        frame.pack(fill="both", expand=True)
+        self.crash_text = tk.Text(frame, bg="#14171c", fg="#c9d1d9",
+                                  insertbackground=FG, borderwidth=0,
+                                  font=("TkFixedFont", 9), wrap="word",
+                                  state="disabled")
+        scrollbar = ttk.Scrollbar(frame, command=self.crash_text.yview)
+        self.crash_text.configure(yscrollcommand=scrollbar.set)
+        self.crash_text.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self._crash_files: list = []
+        self.refresh_crash_files()
+
+    def _game_path(self) -> Path:
+        return Path(self.game_dir_var.get()).expanduser()
+
+    def refresh_crash_files(self) -> None:
+        from .crash import list_crash_files
+        self._crash_files = list_crash_files(self._game_path())
+        self.crash_list.delete(0, "end")
+        if not self._crash_files:
+            self.crash_list.insert(
+                "end", "（没找到崩溃报告或日志，确认游戏目录后点刷新）")
+            return
+        for item in self._crash_files:
+            self.crash_list.insert("end", item.label())
+
+    def _show_crash_report(self, text: str) -> None:
+        self.crash_text.configure(state="normal")
+        self.crash_text.delete("1.0", "end")
+        self.crash_text.insert("end", text)
+        self.crash_text.configure(state="disabled")
+
+    def analyze_latest_crash(self) -> None:
+        from .crash import CrashError, analyze_latest, format_report
+        try:
+            report = analyze_latest(self._game_path())
+        except CrashError as exc:
+            self._show_crash_report(str(exc))
+            return
+        self.refresh_crash_files()
+        self._show_crash_report(format_report(report))
+        self.log("已分析最新崩溃日志（见「崩溃分析」页签）。")
+
+    def analyze_selected_crash(self) -> None:
+        sel = self.crash_list.curselection()
+        if not sel or sel[0] >= len(self._crash_files):
+            self.log("请先选择一个日志文件。")
+            return
+        from .crash import CrashError, analyze_file, format_report
+        item = self._crash_files[sel[0]]
+        try:
+            report = analyze_file(item.path)
+        except CrashError as exc:
+            self._show_crash_report(str(exc))
+            return
+        self._show_crash_report(format_report(report))
 
 
 def main() -> int:

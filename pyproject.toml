@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spruce-launcher"
-version = "0.2.0"
+version = "0.4.0"
 description = "云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（Microsoft 正版登录）"
 requires-python = ">=3.10"
 # 运行时零强制依赖（仅标准库）；keyring 为可选依赖，用于安全保存登录状态

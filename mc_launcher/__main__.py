@@ -3,7 +3,8 @@ import sys
 
 _CLI_COMMANDS = {"list-versions", "install", "launch", "java", "login",
                  "fabric", "forge", "neoforge", "mods", "backup",
-                 "java-download", "instances", "-h", "--help"}
+                 "java-download", "instances", "servers", "crash",
+                 "-h", "--help"}
 
 
 def main() -> int:

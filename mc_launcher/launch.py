@@ -54,7 +54,9 @@ def expand_arguments(arg_list: list, variables: dict[str, str],
 def build_launch_command(version_json: dict, config: LauncherConfig,
                          profile: AuthProfile, java_path: str,
                          os_name: str | None = None,
-                         arch: str | None = None) -> list[str]:
+                         arch: str | None = None,
+                         server: str | None = None) -> list[str]:
+    """server 非空时追加一键加入参数（直连该服务器，见 servers.quick_join_args）。"""
     os_name, arch = (os_name, arch) if os_name and arch else current_platform()
     game_dir = config.game_path
     version_id = version_json.get("id") or config.selected_version
@@ -114,6 +116,9 @@ def build_launch_command(version_json: dict, config: LauncherConfig,
         command += expand_arguments(
             shlex.split(version_json["minecraftArguments"]),
             variables, os_name, arch, features)
+    if server:
+        from .servers import quick_join_args
+        command += quick_join_args(server, version_id)
     return command
 
 

@@ -147,16 +147,21 @@ def cmd_launch(args) -> int:
         print("未检测到 Java，请先安装对应版本 Java 后重试（较新游戏版本需要 Java 21 或更高）。")
         return 1
 
+    server = getattr(args, "server", None)
+    if server:  # 收藏名或直接地址
+        from .servers import ServerStore
+        entry = ServerStore().get(server)
+        server = entry.address if entry else server
     if args.dry_run:
         # 仅打印命令结构，token 为占位符，不启动、不绕过正版验证
         profile = AuthProfile(name="<你的角色名>", uuid="<uuid>",
                               access_token="<access-token>")
-        command = build_launch_command(version_json, cfg, profile, java_path)
+        command = build_launch_command(version_json, cfg, profile, java_path, server=server)
         print(mask_command(command, profile))
         return 0
 
     profile = _login(cfg)
-    command = build_launch_command(version_json, cfg, profile, java_path)
+    command = build_launch_command(version_json, cfg, profile, java_path, server=server)
     print(f"正在启动 Minecraft {args.version}…（日志："
           f"{cfg.game_path / 'logs' / 'mc-launcher-latest.log'}）")
     return launch_game(command, cfg.game_path, on_line=print)
@@ -359,6 +364,79 @@ def cmd_instances(args) -> int:
     return 1
 
 
+# ---------- 服务器列表 / 延迟 ----------
+def cmd_servers(args) -> int:
+    from . import servers as srv
+    store = srv.ServerStore()
+    if args.action == "list":
+        entries = store.list()
+        if not entries:
+            print("暂无收藏服务器，用 servers add 名称 地址 添加。")
+            return 0
+        if args.ping:
+            statuses = srv.ping_many([e.address for e in entries],
+                                     timeout=args.timeout)
+            for entry, status in zip(entries, statuses):
+                print(f"{entry.name}\t{status.summary()}")
+                if status.motd and "\n" in status.motd:
+                    print("    " + status.motd.replace("\n", "\n    "))
+        else:
+            for entry in entries:
+                print(f"{entry.name}\t{entry.address}")
+        return 0
+    if args.action == "add":
+        entry = store.add(args.name, args.address, overwrite=args.overwrite)
+        print(f"已收藏：{entry.name}（{entry.address}）")
+        return 0
+    if args.action == "remove":
+        entry = store.remove(args.name)
+        print(f"已删除收藏：{entry.name}（{entry.address}）")
+        return 0
+    if args.action == "ping":
+        targets = args.addresses or [e.address for e in store.list()]
+        if not targets:
+            print("请给出服务器地址，或先收藏服务器。")
+            return 1
+        ok = 0
+        for status in srv.ping_many(targets, timeout=args.timeout):
+            print(status.summary())
+            if status.online:
+                ok += 1
+                if status.player_sample:
+                    print("    在线玩家（样本）：" + "、".join(status.player_sample))
+                if status.motd:
+                    print("    " + status.motd.replace("\n", "\n    "))
+        return 0 if ok else 1
+    return 1
+
+
+
+# ---------- 崩溃日志分析 ----------
+def cmd_crash(args) -> int:
+    from . import crash
+    cfg = _config(args)
+    if args.action == "list":
+        files = crash.list_crash_files(cfg.game_path, limit=args.limit)
+        if not files:
+            print(f"在 {cfg.game_path} 下没找到崩溃报告或日志。")
+            return 1
+        for item in files:
+            print(item.label())
+        return 0
+    # analyze：给文件分析该文件，不给则分析最新崩溃报告/latest.log
+    if args.file:
+        report = crash.analyze_file(Path(args.file).expanduser())
+    else:
+        report = crash.analyze_latest(cfg.game_path)
+    if args.json:
+        import json
+        from dataclasses import asdict
+        print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
+    else:
+        print(crash.format_report(report))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spruce-launcher",
                                      description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
@@ -385,6 +463,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("version")
     p.add_argument("--dry-run", action="store_true", help="只打印启动命令（隐藏 token）")
     p.add_argument("--install", action="store_true", help="未安装时先自动安装")
+    p.add_argument("--server", help="启动后直连服务器（收藏名或 host[:port]）")
     p.set_defaults(func=cmd_launch)
 
     p = sub.add_parser("java", parents=[common], help="检测 Java")
@@ -492,6 +571,37 @@ def build_parser() -> argparse.ArgumentParser:
     ip = isub.add_parser("use", parents=[common], help="切换到某实例")
     ip.add_argument("name")
     p.set_defaults(func=cmd_instances)
+
+    # --- 服务器列表 / 延迟 ---
+    p = sub.add_parser("servers", parents=[common],
+                       help="收藏服务器、延迟检测（Server List Ping）")
+    ssub = p.add_subparsers(dest="action", required=True)
+    sp = ssub.add_parser("list", parents=[common], help="列出收藏服务器")
+    sp.add_argument("--ping", action="store_true", help="同时检测延迟/在线状态")
+    sp.add_argument("--timeout", type=float, default=5.0)
+    sp = ssub.add_parser("add", parents=[common], help="收藏服务器")
+    sp.add_argument("name")
+    sp.add_argument("address", help="host[:port]，未写端口自动查 SRV")
+    sp.add_argument("--overwrite", action="store_true")
+    sp = ssub.add_parser("remove", parents=[common], help="删除收藏")
+    sp.add_argument("name", help="收藏名或地址")
+    sp = ssub.add_parser("ping", parents=[common],
+                         help="检测延迟（不给地址则检测全部收藏）")
+    sp.add_argument("addresses", nargs="*")
+    sp.add_argument("--timeout", type=float, default=5.0)
+    p.set_defaults(func=cmd_servers)
+
+    # --- 崩溃日志分析 ---
+    p = sub.add_parser("crash", parents=[common],
+                       help="崩溃日志分析（crash-reports / latest.log）")
+    csub = p.add_subparsers(dest="action", required=True)
+    cp = csub.add_parser("list", parents=[common], help="列出崩溃报告与日志")
+    cp.add_argument("--limit", type=int, default=20)
+    cp = csub.add_parser("analyze", parents=[common],
+                         help="分析日志（不给文件则分析最新崩溃）")
+    cp.add_argument("file", nargs="?", help="日志文件路径（可省略）")
+    cp.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_crash)
     return parser
 
 
@@ -502,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
     except AuthError as exc:
         print(f"登录失败：{exc}", file=sys.stderr)
         return 2
-    except (RuntimeError, ValueError, FileExistsError, FileNotFoundError) as exc:
+    except (RuntimeError, ValueError, FileExistsError, FileNotFoundError) as exc:  # ServerError 亦为 RuntimeError
         print(f"出错：{exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
