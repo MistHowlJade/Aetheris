@@ -209,6 +209,9 @@ class LauncherApp:
         self._build_backup_tab(notebook)
         self._build_servers_tab(notebook)
         self._build_crash_tab(notebook)
+        self._build_screenshots_tab(notebook)
+        self._build_options_tab(notebook)
+        self._build_datapacks_tab(notebook)
 
     # ---------- 小工具 ----------
     def log(self, message: str) -> None:
@@ -517,7 +520,8 @@ class LauncherApp:
         for text, cmd in (("刷新", self.refresh_content),
                           ("导入本地文件…", self.import_content_async),
                           ("启用/禁用", self.toggle_content),
-                          ("删除", self.delete_content)):
+                          ("删除", self.delete_content),
+                          ("检查依赖", self.check_mods_async)):
             ttk.Button(top, text=text, command=cmd).pack(side="left",
                                                          padx=(8, 0))
         self.content_list = tk.Listbox(tab, height=9, bg="#14171c", fg=FG,
@@ -1015,6 +1019,383 @@ class LauncherApp:
             self._show_crash_report(str(exc))
             return
         self._show_crash_report(format_report(report))
+
+
+    # ---------- 截图页签 ----------
+    def _build_screenshots_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="截图")
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        for text, cmd in (("刷新", self.refresh_screenshots),
+                          ("删除选中", self.delete_screenshot),
+                          ("打开截图目录", self.open_screenshots_dir)):
+            ttk.Button(row, text=text, command=cmd).pack(side="left",
+                                                         padx=(0, 8))
+        body = ttk.Frame(tab)
+        body.pack(fill="both", expand=True)
+        self.screenshot_list = tk.Listbox(body, bg="#14171c", fg=FG,
+                                          borderwidth=0,
+                                          highlightthickness=0)
+        self.screenshot_list.pack(side="left", fill="both", expand=True)
+        self.screenshot_list.bind("<<ListboxSelect>>",
+                                  lambda _e: self._show_screenshot_detail())
+        side = ttk.Frame(body)
+        side.pack(side="left", fill="y", padx=(12, 0))
+        self.screenshot_detail = ttk.Label(
+            side, text="选择一张截图查看详情", style="Muted.TLabel",
+            wraplength=300, justify="left")
+        self.screenshot_detail.pack(anchor="w")
+        self.screenshot_preview = ttk.Label(side, text="")
+        self.screenshot_preview.pack(anchor="w", pady=(8, 0))
+        self._screenshots: list = []
+        self._screenshot_photo = None
+        self.refresh_screenshots()
+
+    def refresh_screenshots(self) -> None:
+        from .screenshots import list_screenshots
+        cfg = self._collect_config()
+        self._screenshots = list_screenshots(cfg.game_path)
+        self.screenshot_list.delete(0, "end")
+        if not self._screenshots:
+            self.screenshot_list.insert(
+                "end", "（暂无截图，游戏里按 F2 截图后点刷新）")
+            self.screenshot_detail.configure(text="选择一张截图查看详情")
+            self.screenshot_preview.configure(image="", text="")
+            self._screenshot_photo = None
+            return
+        for item in self._screenshots:
+            self.screenshot_list.insert("end", item.label())
+
+    def _selected_screenshot(self):
+        sel = self.screenshot_list.curselection()
+        if not sel or sel[0] >= len(self._screenshots):
+            return None
+        return self._screenshots[sel[0]]
+
+    def _show_screenshot_detail(self) -> None:
+        from .screenshots import format_size
+        item = self._selected_screenshot()
+        if item is None:
+            return
+        self.screenshot_detail.configure(
+            text=f"{item.name}\n尺寸：{item.dimensions}\n"
+                 f"大小：{format_size(item.size)}\n"
+                 f"时间：{item.modified_text()}")
+        # 预览：Tk PhotoImage 原生支持 PNG；JPEG/损坏图容错只显详情
+        self._screenshot_photo = None
+        self.screenshot_preview.configure(image="", text="")
+        if item.format != "png":
+            self.screenshot_preview.configure(
+                text="（JPEG 暂不支持预览，点「打开截图目录」查看）")
+            return
+        try:
+            photo = self.tk.PhotoImage(file=str(item.path))
+            factor = 1
+            while (photo.width() // (factor + 1) >= 320
+                   or photo.height() // (factor + 1) >= 240):
+                factor += 1
+                if factor > 16:
+                    break
+            if factor > 1:
+                photo = photo.subsample(factor, factor)
+            self._screenshot_photo = photo
+            self.screenshot_preview.configure(image=photo, text="")
+        except Exception as exc:
+            self.screenshot_preview.configure(text=f"（预览失败：{exc}）")
+
+    def delete_screenshot(self) -> None:
+        item = self._selected_screenshot()
+        if item is None:
+            self.log("请先选择一张截图。")
+            return
+        from tkinter import messagebox
+        if not messagebox.askyesno("删除截图", f"确定删除 {item.name}？"):
+            return
+        from .screenshots import delete_screenshot
+        try:
+            delete_screenshot(self._collect_config().game_path, item.path)
+        except Exception as exc:
+            self.log(f"删除截图失败：{exc}")
+            return
+        self.log(f"已删除截图：{item.name}")
+        self.refresh_screenshots()
+
+    def open_screenshots_dir(self) -> None:
+        from .screenshots import open_screenshots_dir
+        try:
+            directory = open_screenshots_dir(
+                self._collect_config().game_path)
+            self.log(f"已打开截图目录：{directory}")
+        except Exception as exc:
+            self.log(f"打开截图目录失败：{exc}")
+
+    # ---------- 游戏设置页签 ----------
+    def _build_options_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        from .options import KNOWN_OPTIONS
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="游戏设置")
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        for text, cmd in (("重新载入", self.refresh_options),
+                          ("保存设置", self.save_options),
+                          ("恢复备份", self.restore_options_backup)):
+            ttk.Button(row, text=text, command=cmd).pack(side="left",
+                                                         padx=(0, 8))
+        self.options_status = ttk.Label(row, text="", style="Muted.TLabel")
+        self.options_status.pack(side="left", padx=(8, 0))
+        ttk.Label(tab, text="修改 options.txt 常用设置；保存前自动备份为 "
+                            "options.txt.bak，未知键原样保留。"
+                            "建议在游戏关闭时修改。",
+                  style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
+        form = ttk.Frame(tab)
+        form.pack(fill="both", expand=True)
+        self._option_vars: dict = {}
+        self._option_specs = list(KNOWN_OPTIONS)
+        # 两列排布，25 项设置一屏放得下
+        per_column = (len(self._option_specs) + 1) // 2
+        for index, spec in enumerate(self._option_specs):
+            column, row_index = divmod(index, per_column)
+            base_col = column * 2
+            label_text = spec.label
+            if spec.description:
+                label_text += f"（{spec.description}）"
+            ttk.Label(form, text=label_text, wraplength=190).grid(
+                row=row_index, column=base_col, sticky="w",
+                padx=(0 if column == 0 else 24, 8), pady=2)
+            if spec.type == "bool":
+                var = tk.BooleanVar(value=spec.default == "true")
+                widget = ttk.Checkbutton(form, variable=var)
+            elif spec.type == "enum":
+                var = tk.StringVar(value=spec.default)
+                widget = ttk.Combobox(
+                    form, textvariable=var, width=14,
+                    state="normal" if spec.key == "lang" else "readonly",
+                    values=list(spec.choices))
+            else:
+                var = tk.StringVar(value=spec.default)
+                widget = ttk.Entry(form, textvariable=var, width=14)
+            self._option_vars[spec.key] = var
+            widget.grid(row=row_index, column=base_col + 1,
+                        sticky="w", pady=2)
+        self._options_loaded: dict = {}
+        self.refresh_options()
+
+    def refresh_options(self) -> None:
+        from .options import backup_path, load_options, options_path
+        cfg = self._collect_config()
+        options = load_options(cfg.game_path)
+        self._options_loaded = {}
+        for spec in self._option_specs:
+            raw = options.get(spec.key)
+            self._options_loaded[spec.key] = raw
+            var = self._option_vars[spec.key]
+            if spec.type == "bool":
+                var.set((raw or spec.default).strip().strip("\"").lower()
+                        in ("true", "1", "yes", "on"))
+            else:
+                var.set(raw if raw is not None else spec.default)
+        path = options_path(cfg.game_path)
+        backup = backup_path(cfg.game_path)
+        hint = "有备份可恢复" if backup.is_file() else "暂无备份"
+        exists = "" if path.is_file() else "（文件不存在，保存时新建）"
+        self.options_status.configure(text=f"{path}{exists}；{hint}")
+
+    def save_options(self) -> None:
+        from .options import load_options, validate_value
+        cfg = self._collect_config()
+        options = load_options(cfg.game_path)
+        changed = []
+        try:
+            for spec in self._option_specs:
+                var = self._option_vars[spec.key]
+                formatted = validate_value(spec.key, var.get())
+                loaded = self._options_loaded.get(spec.key)
+                if loaded is None:
+                    # 未设置的键保持默认显示时不写入，避免无谓改动文件
+                    if formatted == validate_value(spec.key, spec.default):
+                        continue
+                elif formatted == validate_value(spec.key, loaded):
+                    continue
+                options.set(spec.key, formatted)
+                changed.append(spec.key)
+        except ValueError as exc:
+            self.log(f"游戏设置校验失败，未保存：{exc}")
+            return
+        if not changed:
+            self.log("游戏设置没有改动。")
+            return
+        try:
+            made_backup = options.save()
+        except OSError as exc:
+            self.log(f"保存游戏设置失败：{exc}")
+            return
+        self.log(f"游戏设置已保存（{len(changed)} 项："
+                 f"{'、'.join(changed)}）"
+                 + (f"，原文件备份：{made_backup.name}"
+                    if made_backup else ""))
+        self.refresh_options()
+
+    def restore_options_backup(self) -> None:
+        from .options import backup_path, restore_backup
+        cfg = self._collect_config()
+        if not backup_path(cfg.game_path).is_file():
+            self.log("没有 options.txt.bak 备份可恢复"
+                     "（保存过一次设置后才会生成）。")
+            return
+        from tkinter import messagebox
+        if not messagebox.askyesno(
+                "恢复设置备份",
+                "用 options.txt.bak 覆盖当前 options.txt？"):
+            return
+        try:
+            path = restore_backup(cfg.game_path)
+        except Exception as exc:
+            self.log(f"恢复设置备份失败：{exc}")
+            return
+        self.log(f"已恢复设置备份：{path}")
+        self.refresh_options()
+
+
+    def check_mods_async(self) -> None:
+        if self._content_kind() != "mods":
+            self.log("依赖检查针对 Mod，请先把类型切到「Mod」。")
+            return
+        cfg = self._collect_config()
+        game_version = cfg.selected_version
+        if "-" in game_version:    # 加载器版本 id 不是游戏版本
+            game_version = None
+
+        def work() -> None:
+            from .modcheck import check_mods, format_report
+            report = check_mods(cfg.game_path,
+                                minecraft_version=game_version)
+            for line in format_report(report).splitlines():
+                self.log(line)
+        self._run_async(work)
+
+    # ---------- 数据包页签 ----------
+    def _build_datapacks_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="数据包")
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        ttk.Label(row, text="世界").pack(side="left")
+        self.datapack_world_var = tk.StringVar()
+        self.datapack_world_box = ttk.Combobox(
+            row, textvariable=self.datapack_world_var, width=24,
+            state="readonly")
+        self.datapack_world_box.pack(side="left", padx=(6, 8))
+        self.datapack_world_box.bind(
+            "<<ComboboxSelected>>",
+            lambda _e: self.refresh_datapacks())
+        for text, cmd in (("刷新", self.refresh_datapack_worlds),
+                          ("导入数据包…", self.import_datapack_async),
+                          ("启用/禁用", self.toggle_datapack),
+                          ("删除", self.delete_datapack)):
+            ttk.Button(row, text=text, command=cmd).pack(side="left",
+                                                         padx=(0, 8))
+        ttk.Label(tab, text="数据包按世界存放（saves/<世界>/datapacks），"
+                            "导入后进世界可用 /datapack list 查看。",
+                  style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
+        self.datapack_list = tk.Listbox(tab, height=14, bg="#14171c", fg=FG,
+                                        borderwidth=0,
+                                        highlightthickness=0)
+        self.datapack_list.pack(fill="both", expand=True)
+        self._datapacks: list = []
+        self.refresh_datapack_worlds()
+
+    def refresh_datapack_worlds(self) -> None:
+        from .datapacks import list_worlds
+        cfg = self._collect_config()
+        names = [w["name"] for w in list_worlds(cfg.game_path)]
+        self.datapack_world_box.configure(values=names)
+        if self.datapack_world_var.get() not in names:
+            self.datapack_world_var.set(names[0] if names else "")
+        self.refresh_datapacks()
+
+    def refresh_datapacks(self) -> None:
+        from .datapacks import list_datapacks
+        world = self.datapack_world_var.get()
+        self.datapack_list.delete(0, "end")
+        self._datapacks = []
+        if not world:
+            self.datapack_list.insert(
+                "end", "（暂无世界存档，先进游戏创建一个世界）")
+            return
+        cfg = self._collect_config()
+        try:
+            self._datapacks = list_datapacks(cfg.game_path, world)
+        except Exception as exc:
+            self.datapack_list.insert("end", f"（读取失败：{exc}）")
+            return
+        if not self._datapacks:
+            self.datapack_list.insert(
+                "end", f"（世界「{world}」暂无数据包，点「导入数据包…」添加）")
+            return
+        for item in self._datapacks:
+            self.datapack_list.insert("end", item.label())
+
+    def _selected_datapack(self):
+        sel = self.datapack_list.curselection()
+        if not sel or sel[0] >= len(self._datapacks):
+            self.log("请先选择一个数据包。")
+            return None
+        return self._datapacks[sel[0]]
+
+    def import_datapack_async(self) -> None:
+        world = self.datapack_world_var.get()
+        if not world:
+            self.log("暂无世界存档，无法导入数据包。")
+            return
+        from tkinter import filedialog
+        chosen = filedialog.askopenfilename(
+            filetypes=[("数据包 zip", "*.zip")])
+        if not chosen:
+            return
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from .datapacks import import_datapack
+            dest = import_datapack(cfg.game_path, world, Path(chosen))
+            self.log(f"已导入数据包到世界「{world}」：{dest.name}")
+            self.events.put(("call", self.refresh_datapacks))
+        self._run_async(work)
+
+    def toggle_datapack(self) -> None:
+        item = self._selected_datapack()
+        if item is None:
+            return
+        from .datapacks import toggle_datapack
+        try:
+            dest = toggle_datapack(self._collect_config().game_path,
+                                   item.world, item)
+            self.log(f"已{'禁用' if dest.name.endswith('.disabled') else '启用'}"
+                     f"数据包：{item.name}")
+        except Exception as exc:
+            self.log(f"出错：{exc}")
+        self.refresh_datapacks()
+
+    def delete_datapack(self) -> None:
+        item = self._selected_datapack()
+        if item is None:
+            return
+        from tkinter import messagebox
+        if not messagebox.askyesno(
+                "删除数据包",
+                f"确定删除世界「{item.world}」的数据包 {item.name}？"):
+            return
+        from .datapacks import delete_datapack
+        try:
+            delete_datapack(self._collect_config().game_path,
+                            item.world, item)
+            self.log(f"已删除数据包：{item.name}")
+        except Exception as exc:
+            self.log(f"出错：{exc}")
+        self.refresh_datapacks()
 
 
 def main() -> int:

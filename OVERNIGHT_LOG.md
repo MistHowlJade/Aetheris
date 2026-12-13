@@ -55,3 +55,45 @@
 - GitHub：MistHowlJade/321 远端仍停在 workflow 提交 28d212f，
   v0.3+v0.4 改动在本地与源码包 ~/workspace/your_files/spruce-launcher.zip，
   待下次重试推送；三平台 Release 产物尚未确认。
+
+## 路线图 c（2026-12-13 晚）— 截图管理 + 游戏设置（v0.5.0）
+- 新增 `mc_launcher/screenshots.py`：列出 screenshots/ 图片（修改时间倒序）、
+  PNG/JPEG 纯标准库读文件头解析尺寸、按名称/去扩展名查找、删除防路径穿越
+  与符号链接逃逸（只删目录内直接子图片）、跨平台打开目录命令构造
+  （explorer/open/xdg-open，runner 可注入）。
+- 新增 `mc_launcher/options.py`：options.txt 解析保留未知键/注释/空行/顺序，
+  25 项常用设置元数据（渲染/模拟距离、FOV、亮度、帧率、垂直同步、全屏、
+  语言、难度、粒子、画质等，bool/int/float/enum + 范围/别名），校验格式化，
+  保存前自动备份 options.txt.bak、原子写、恢复备份。
+- CLI：`screenshots list/delete/open-dir`、`options list/get/set`（--json）；
+  `__main__` 命令表同步。GUI 新增「截图」页签（列表/详情/PNG 缩略图预览/
+  删除/打开目录）与「游戏设置」页签（两列表单/保存/恢复备份提示）。
+- 测试：新增 tests/test_screenshots_options.py 28 个，全套 126 个通过；
+  CLI 冒烟与 Xvfb GUI 冒烟（页签构建、截图预览、设置保存）通过。
+- 版本升 0.5.0（__init__/pyproject/README/CHANGELOG）。
+- 未推送 GitHub，待主 agent 推送（本批不改 workflows 与打包文件）。
+
+## 路线图 d（2026-12-13 晚）— 数据包管理 + Mod 依赖检查（v0.6.0）
+- 新增 `mc_launcher/datapacks.py`：按世界管理 saves/<世界>/datapacks
+  （世界列表复用 backup.list_worlds；列出 zip 与含 pack.mcmeta 的文件夹
+  数据包并解析描述/pack_format；导入 zip 校验根目录 pack.mcmeta、重名
+  不覆盖；启用/禁用 .disabled；删除/启停防路径穿越与符号链接）。
+- 新增 `mc_launcher/modcheck.py`：解析 fabric.mod.json / quilt.mod.json /
+  META-INF/mods.toml / neoforge.mods.toml（tomllib，3.10 走极简 TOML
+  子集解析）；报告缺失前置、版本不满足、重复 Mod id、breaks（错误）/
+  conflicts（警告）命中、无法解析 jar；版本范围支持 >=、>、<=、<、=、
+  !=、~、^、*、x 通配、|| 或、空格/逗号与、Maven 区间 [a,b) 与 Fabric
+  数组形式；provides 别名、可选依赖版本警告、禁用 jar 跳过；
+  minecraft/加载器本体未给版本时不误报。
+- CLI：`datapacks worlds/list/import/enable/disable/delete`（--json）、
+  `mods check [--json] [--minecraft-version] [--loader-version]`
+  （有错误退出码 1）；`__main__` 命令表补 datapacks。
+  GUI 新增「数据包」页签（世界选择+列表+导入/启停/删除），
+  Mod 页签新增「检查依赖」按钮（后台线程，结果输出到日志）。
+- 测试：新增 tests/test_datapacks_modcheck.py 19 个，全套 145 个通过；
+  CLI 冒烟（数据包导入/启停/JSON、mods check 缺失前置退出码 1）与
+  Xvfb GUI 冒烟（9 页签构建、数据包启停、检查依赖输出）通过。
+- 版本升 0.6.0（__init__/pyproject/README/CHANGELOG）。
+- 未推送 GitHub，待主 agent 推送（本批不改 workflows 与打包文件）。
+- 未验证：真实游戏内数据包生效、真实 Mod 组合（用构造 jar/zip 覆盖解析
+  与检查逻辑）；Windows/macOS 打开截图目录命令仅构造层测试。

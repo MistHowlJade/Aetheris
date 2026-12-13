@@ -1,6 +1,6 @@
 # 云杉启动器（Spruce Launcher）
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.4）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.6）。
 
 一个 Windows / macOS / Linux 通用的 **Minecraft Java 版**启动器，Python 3 标准库实现（Tkinter 界面），零强制依赖。支持 Microsoft 正版登录、官方版本下载与启动。
 
@@ -13,7 +13,7 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.4）�
 - **Java 检测**：按「设置路径 → `JAVA_HOME` → `PATH` → 常见安装路径」查找，显示版本；按版本 JSON 的 `javaVersion` 提示所需 Java 大版本（如 1.21+ 需要 Java 21）。也可以在界面点「下载 Java」或用 `java-download` 命令自动下载 Temurin JRE 8/17/21。
 - **Microsoft 正版登录**：OAuth 设备码流程 → Xbox Live → XSTS → Minecraft Services，并检查 entitlement（游戏所有权）与 profile。需要你自己配置 Azure Client ID（见下）。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
-- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析页签）；同时提供命令行入口便于调试与脚本化。
+- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包页签）；同时提供命令行入口便于调试与脚本化。
 - **Fabric**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中 Fabric 版本启动。
 - **Forge / NeoForge**：查询可用版本、下载官方 installer 并用 Java 运行 `--installClient`（需要本机 Java；installer 生成的版本随后在版本列表中选择启动）。
 - **Mod / 资源包 / 光影管理**：列表、导入本地文件、启用/禁用（`.disabled` 后缀）、删除；集成 **Modrinth** 搜索并按游戏版本+加载器下载兼容文件。
@@ -21,6 +21,10 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.4）�
 - **Java 自动下载**：从 Adoptium 下载 Temurin JRE 8/17/21 到游戏目录 `runtimes/` 并设为默认 Java（解压防路径穿越）。
 - **存档备份**：世界列表、一键 zip 备份、恢复（覆盖前自动备份当前世界）。
 - **服务器列表与延迟检测**：收藏服务器（名称+地址，支持 SRV 记录自动解析与 IPv6），用 Server List Ping 协议并发检测在线状态、延迟、版本、在线人数与 MOTD；一键加入（1.20+ 用 `--quickPlayMultiplayer`，旧版用 `--server/--port`）。
+- **截图管理**：列出 `screenshots/` 截图（尺寸/大小/时间，PNG/JPEG 文件头解析），GUI 可预览 PNG 缩略图、删除、打开截图目录；删除严格限制在截图目录内。
+- **游戏设置**：查看/修改 `options.txt` 常用设置（渲染/模拟距离、FOV、亮度、帧率、垂直同步、全屏、语言、难度、粒子、画质等 25 项，带校验），保留未知键与顺序，保存前自动备份 `options.txt.bak` 并可恢复。
+- **数据包管理**：按世界管理 `saves/<世界>/datapacks`（列出世界/数据包含 pack.mcmeta 描述、导入 zip 并校验结构、启用/禁用、删除，文件夹形式数据包也可列出启停删除）。
+- **Mod 依赖/冲突检查**：解析 Fabric/Quilt/Forge/NeoForge 的 Mod 描述文件，报告缺失前置、版本不满足（支持 `>=`/`~`/`^`/`*`/`||`/Maven 区间等范围）、重复 Mod id、breaks/conflicts 命中与无法解析的 jar。
 - **崩溃日志分析**：解析 `crash-reports/`、`logs/latest.log` 与 hs_err JVM 崩溃日志，识别内存不足、Java 版本不匹配、缺失前置、Mixin 冲突、重复 Mod、显卡/OpenGL、存档损坏等常见原因并给中文建议；提取异常、堆栈与疑似相关 Mod，证据自动隐藏 token（本地分析，不上传日志）。
 
 ## 快速开始
@@ -62,6 +66,15 @@ python -m mc_launcher servers ping mc.hypixel.net             # 检测单个服�
 python -m mc_launcher launch 1.21.4 --server 生存服            # 启动后直连服务器
 python -m mc_launcher crash list                              # 列出崩溃报告/日志
 python -m mc_launcher crash analyze                           # 分析最新崩溃（可加文件路径/--json）
+python -m mc_launcher screenshots list                        # 列出截图（可加 --json）
+python -m mc_launcher screenshots delete 2026-01-01_12.00.00.png
+python -m mc_launcher screenshots open-dir                    # 打开截图目录
+python -m mc_launcher options list                            # 常用设置（--all 全部键）
+python -m mc_launcher options set renderDistance 16           # 改设置（自动备份）
+python -m mc_launcher datapacks worlds                        # 列出世界
+python -m mc_launcher datapacks import 我的世界 cool-pack.zip  # 导入数据包到某世界
+python -m mc_launcher datapacks list 我的世界                  # 列出该世界数据包
+python -m mc_launcher mods check                              # Mod 依赖/冲突检查（可加 --json）
 ```
 
 常用参数：`--game-dir` 游戏目录、`--memory` 内存 MB、`--java` Java 路径、`--client-id` Azure Client ID（也可用环境变量 `MC_LAUNCHER_CLIENT_ID`）。
@@ -119,6 +132,10 @@ mc_launcher/
   java_download.py Adoptium Temurin 自动下载
   servers.py      服务器列表/延迟检测
   crash.py        崩溃日志分析（规则匹配+脱敏）
+  screenshots.py  截图管理（PNG/JPEG 头解析）
+  options.py      options.txt 解析/校验/备份
+  datapacks.py    按世界的数据包管理
+  modcheck.py     Mod 依赖/冲突检查（Fabric/Quilt/Forge/NeoForge）
   gui.py          Tkinter 深色界面
   cli.py          命令行入口
 tests/            单元测试（python -m unittest discover -s tests -v）

@@ -8,6 +8,10 @@
   python -m mc_launcher mods search sodium --game-version 1.21.4 --loader fabric
   python -m mc_launcher backup create 我的世界
   python -m mc_launcher java-download 21           # 下载 Temurin JRE 21
+  python -m mc_launcher screenshots list            # 列出截图
+  python -m mc_launcher options set renderDistance 16
+  python -m mc_launcher datapacks list 我的世界
+  python -m mc_launcher mods check                  # Mod 依赖/冲突检查
 """
 from __future__ import annotations
 
@@ -229,6 +233,18 @@ def _find_content(cfg, kind: str, name: str):
 def cmd_mods(args) -> int:
     from . import content
     cfg = _config(args)
+    if args.action == "check":
+        from . import modcheck
+        report = modcheck.check_mods(
+            cfg.game_path,
+            minecraft_version=getattr(args, "minecraft_version", None),
+            loader_version=getattr(args, "loader_version", None))
+        if getattr(args, "json", False):
+            import json
+            print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(modcheck.format_report(report))
+        return 0 if report.ok else 1
     kind = getattr(args, "kind", "mods")
     if args.action == "list":
         items = content.list_content(cfg.game_path, kind)
@@ -437,6 +453,148 @@ def cmd_crash(args) -> int:
     return 0
 
 
+
+# ---------- 截图 ----------
+def cmd_screenshots(args) -> int:
+    from . import screenshots as shots
+    cfg = _config(args)
+    if args.action == "list":
+        items = shots.list_screenshots(cfg.game_path)
+        if args.json:
+            import json
+            print(json.dumps([i.to_dict() for i in items],
+                             ensure_ascii=False, indent=2))
+            return 0
+        if not items:
+            print(f"暂无截图：{shots.screenshots_dir(cfg.game_path)}")
+        for item in items:
+            print(item.label())
+        return 0
+    if args.action == "delete":
+        item = shots.find_screenshot(cfg.game_path, args.name)
+        target = item.path if item else args.name
+        deleted = shots.delete_screenshot(cfg.game_path, target)
+        print(f"已删除截图：{deleted.name}")
+        return 0
+    if args.action == "open-dir":
+        directory = shots.open_screenshots_dir(cfg.game_path)
+        print(f"已打开截图目录：{directory}")
+        return 0
+    return 1
+
+
+# ---------- 游戏设置 options.txt ----------
+def cmd_options(args) -> int:
+    from . import options as opts
+    cfg = _config(args)
+    options = opts.load_options(cfg.game_path)
+    if args.action == "list":
+        if args.all:
+            rows = [(key, value, "") for key, value in options.items()]
+        else:
+            rows = []
+            for spec in opts.KNOWN_OPTIONS:
+                value = options.get(spec.key)
+                rows.append((spec.key,
+                             value if value is not None
+                             else f"（未设置，默认 {spec.default}）",
+                             spec.label))
+        if args.json:
+            import json
+            print(json.dumps(
+                [{"key": k, "value": v, "label": label}
+                 for k, v, label in rows], ensure_ascii=False, indent=2))
+            return 0
+        for key, value, label in rows:
+            print(f"{key}\t{value}" + (f"\t{label}" if label else ""))
+        return 0
+    if args.action == "get":
+        value = options.get(args.key)
+        if value is None:
+            spec = opts.SPECS_BY_KEY.get(args.key)
+            hint = f"（常用设置默认值 {spec.default}）" if spec else ""
+            print(f"{args.key} 未设置{hint}")
+            return 1
+        if args.json:
+            import json
+            print(json.dumps({"key": args.key, "value": value,
+                              "typed": options.get_typed(args.key)},
+                             ensure_ascii=False, indent=2))
+        else:
+            print(value)
+        return 0
+    if args.action == "set":
+        old, formatted, made_backup = opts.set_option(
+            cfg.game_path, args.key, args.value)
+        if args.json:
+            import json
+            print(json.dumps({"key": args.key, "old": old,
+                              "value": formatted,
+                              "backup": str(made_backup) if made_backup else None},
+                             ensure_ascii=False, indent=2))
+        else:
+            print(f"{args.key}: {old if old is not None else '（未设置）'}"
+                  f" -> {formatted}")
+            if made_backup:
+                print(f"原设置已备份：{made_backup}")
+        return 0
+    return 1
+
+
+
+# ---------- 数据包 ----------
+def cmd_datapacks(args) -> int:
+    from . import datapacks as dp
+    cfg = _config(args)
+    if args.action == "worlds":
+        worlds = dp.list_worlds(cfg.game_path)
+        if args.json:
+            import json
+            print(json.dumps(
+                [{"name": w["name"], "size": w["size"],
+                  "modified": w["modified"]} for w in worlds],
+                ensure_ascii=False, indent=2))
+            return 0
+        if not worlds:
+            print("saves 文件夹里没有世界存档。")
+        for world in worlds:
+            print(f"{world['name']}\t{world['size'] / 1048576:.1f} MB")
+        return 0
+    if args.action == "list":
+        items = dp.list_datapacks(cfg.game_path, args.world)
+        if args.json:
+            import json
+            print(json.dumps([i.to_dict() for i in items],
+                             ensure_ascii=False, indent=2))
+            return 0
+        if not items:
+            print(f"世界「{args.world}」暂无数据包："
+                  f"{dp.datapacks_dir(cfg.game_path, args.world)}")
+        for item in items:
+            print(item.label())
+        return 0
+    if args.action == "import":
+        dest = dp.import_datapack(cfg.game_path, args.world, Path(args.file))
+        print(f"已导入数据包到世界「{args.world}」：{dest.name}")
+        return 0
+    if args.action in ("enable", "disable", "delete"):
+        item = dp.find_datapack(cfg.game_path, args.world, args.name)
+        if item is None:
+            print(f"世界「{args.world}」里找不到数据包：{args.name}")
+            return 1
+        if args.action == "delete":
+            dp.delete_datapack(cfg.game_path, args.world, item)
+            print(f"已删除数据包：{item.name}")
+        else:
+            dest = dp.set_datapack_enabled(
+                cfg.game_path, args.world, item,
+                enabled=args.action == "enable")
+            print(f"已{'启用' if args.action == 'enable' else '禁用'}"
+                  f"数据包：{dest.name}")
+        return 0
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spruce-launcher",
                                      description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
@@ -532,6 +690,13 @@ def build_parser() -> argparse.ArgumentParser:
     mp.add_argument("--loader", choices=["fabric", "forge", "neoforge", "quilt"])
     mp.add_argument("--type", default="mod",
                     choices=["mod", "resourcepack", "shader"])
+    mp = msub.add_parser("check", parents=[common],
+                         help="检查 Mod 依赖/冲突（缺失前置、版本、重复 id）")
+    mp.add_argument("--json", action="store_true", help="输出 JSON")
+    mp.add_argument("--minecraft-version",
+                    help="游戏版本（给了才校验对 minecraft 的版本要求）")
+    mp.add_argument("--loader-version",
+                    help="加载器版本（给了才校验 fabricloader/forge 等要求）")
     p.set_defaults(func=cmd_mods)
 
     # --- 存档备份 ---
@@ -602,7 +767,61 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("file", nargs="?", help="日志文件路径（可省略）")
     cp.add_argument("--json", action="store_true", help="输出 JSON")
     p.set_defaults(func=cmd_crash)
+
+    # --- 截图 ---
+    p = sub.add_parser("screenshots", parents=[common],
+                       help="截图管理（screenshots 文件夹）")
+    ssub2 = p.add_subparsers(dest="action", required=True)
+    sp = ssub2.add_parser("list", parents=[common], help="列出截图")
+    sp.add_argument("--json", action="store_true", help="输出 JSON")
+    sp = ssub2.add_parser("delete", parents=[common], help="删除一张截图")
+    sp.add_argument("name", help="截图文件名（可省略扩展名）")
+    ssub2.add_parser("open-dir", parents=[common],
+                     help="在文件管理器打开截图目录")
+    p.set_defaults(func=cmd_screenshots)
+
+    # --- 游戏设置 ---
+    p = sub.add_parser("options", parents=[common],
+                       help="游戏设置 options.txt 查看/修改")
+    osub = p.add_subparsers(dest="action", required=True)
+    op = osub.add_parser("list", parents=[common],
+                         help="列出常用设置（--all 列全部键）")
+    op.add_argument("--all", action="store_true", help="列出文件里全部键")
+    op.add_argument("--json", action="store_true", help="输出 JSON")
+    op = osub.add_parser("get", parents=[common], help="查看一个设置")
+    op.add_argument("key")
+    op.add_argument("--json", action="store_true", help="输出 JSON")
+    op = osub.add_parser("set", parents=[common],
+                         help="修改一个设置（校验后保存，自动备份）")
+    op.add_argument("key")
+    op.add_argument("value")
+    op.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_options)
+
+    # --- 数据包 ---
+    p = sub.add_parser("datapacks", parents=[common],
+                       help="数据包管理（按世界，saves/<世界>/datapacks）")
+    dsub = p.add_subparsers(dest="action", required=True)
+    dp_ = dsub.add_parser("worlds", parents=[common], help="列出世界存档")
+    dp_.add_argument("--json", action="store_true", help="输出 JSON")
+    dp_ = dsub.add_parser("list", parents=[common],
+                          help="列出某世界的数据包")
+    dp_.add_argument("world")
+    dp_.add_argument("--json", action="store_true", help="输出 JSON")
+    dp_ = dsub.add_parser("import", parents=[common],
+                          help="导入数据包 zip 到某世界")
+    dp_.add_argument("world")
+    dp_.add_argument("file")
+    for action, help_text in (("enable", "启用数据包"),
+                              ("disable", "禁用数据包"),
+                              ("delete", "删除数据包")):
+        dp_ = dsub.add_parser(action, parents=[common], help=help_text)
+        dp_.add_argument("world")
+        dp_.add_argument("name")
+    p.set_defaults(func=cmd_datapacks)
     return parser
+
+
 
 
 def main(argv: list[str] | None = None) -> int:
