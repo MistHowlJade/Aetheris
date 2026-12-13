@@ -298,3 +298,8 @@ class OptionsSaveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+try:
+    import ci_diag  # noqa: F401  CI 失败 annotation 诊断
+except ImportError:
+    from tests import ci_diag  # noqa: F401
