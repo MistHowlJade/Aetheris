@@ -142,3 +142,19 @@
   记录依赖）、Forge/NeoForge installer 在整合包流程中的真实运行。
 - 推送与 Release 见下方追加记录（tag v0.2.0-build.N 为 workflow
   写死文案，无法经集成修改，实际代码版本以 __init__ 为准）。
+
+## 对标 PCL2/HMCL 批次 3（2026-12-13 晚）— 加载器补全+版本隔离（v0.9）
+- 先重试推送 v0.7+v0.8：成功，commit d873bed（44 文件），远端
+  MistHowlJade/Spruce-Launcher main 更新，Actions/Release 待核实。
+- Quilt：meta.quiltmc.org/v3 列表/profile（元数据实测 200，profile
+  形状与 Fabric 一致），与 Fabric 共用 _install_profile_loader；
+  整合包 Quilt 依赖改自动装。OptiFine：BMCLAPI 索引实测
+  （1.21.4 HD_U J3，下载 URL Range 实测为 jar），官方无公开 API
+  诚实标注；installer（需 Java）/mods 两方式。LiteLoader：
+  versions.json 解析+profile 生成；官方站实测 500，失败诚实报错。
+- 版本隔离 isolation.py：实例 isolated 开关/目录子集、copy/move
+  迁移不覆盖、launch game_directory 拆分（--gameDir=实例目录，
+  versions/libraries/assets=基础目录）、一致性检查；CLI/GUI 入口。
+- 测试 191/191 通过（新增 17）。未验证：Quilt/OptiFine/LiteLoader
+  真实下载安装与启动、OptiFine 安装器 GUI、LiteLoader 官方索引
+  （站 500）。

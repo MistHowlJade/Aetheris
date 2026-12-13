@@ -16,6 +16,10 @@
   python -m mc_launcher modpack install pack.mrpack # 一键安装整合包
   python -m mc_launcher download source bmclapi     # 切换 BMCLAPI 镜像源
   python -m mc_launcher repair 1.21.4 --dry-run     # 文件补全检查/修复
+  python -m mc_launcher quilt install 1.21.4        # 安装 Quilt
+  python -m mc_launcher optifine list 1.21.4        # 查询 OptiFine（BMCLAPI 索引）
+  python -m mc_launcher liteloader list             # LiteLoader 旧版列表
+  python -m mc_launcher instances isolate 我的实例 --migrate copy  # 版本隔离
 """
 from __future__ import annotations
 
@@ -164,6 +168,18 @@ def cmd_launch(args) -> int:
         print("未检测到 Java，请先安装对应版本 Java 后重试（较新游戏版本需要 Java 21 或更高）。")
         return 1
 
+    game_directory = None
+    instance_name = getattr(args, "instance", None)
+    if instance_name:
+        from . import isolation
+        from .instances import InstanceStore
+        inst = InstanceStore().get(instance_name)
+        if inst is None:
+            print(f"实例不存在：{instance_name}")
+            return 1
+        report = isolation.ensure_isolation(inst, cfg.game_path)
+        print(report.summary())
+        game_directory = isolation.isolation_root(inst, cfg.game_path)
     server = getattr(args, "server", None)
     if server:  # 收藏名或直接地址
         from .servers import ServerStore
@@ -173,15 +189,15 @@ def cmd_launch(args) -> int:
         # 仅打印命令结构，token 为占位符，不启动、不绕过正版验证
         profile = AuthProfile(name="<你的角色名>", uuid="<uuid>",
                               access_token="<access-token>")
-        command = build_launch_command(version_json, cfg, profile, java_path, server=server)
+        command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory)
         print(mask_command(command, profile))
         return 0
 
     profile = _login(cfg)
-    command = build_launch_command(version_json, cfg, profile, java_path, server=server)
+    command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory)
     print(f"正在启动 Minecraft {args.version}…（日志："
           f"{cfg.game_path / 'logs' / 'mc-launcher-latest.log'}）")
-    return launch_game(command, cfg.game_path, on_line=print)
+    return launch_game(command, game_directory or cfg.game_path, on_line=print)
 
 
 # ---------- v0.2：加载器 ----------
@@ -231,6 +247,69 @@ def cmd_neoforge(args) -> int:
         java_path=java.path if java else cfg.java_path, progress=_progress)
     print(f"\nNeoForge installer 已运行完成（退出码 {result}），"
           "请在版本列表中选择生成的 neoforge 版本启动。")
+    return 0
+
+
+def cmd_quilt(args) -> int:
+    from . import modloaders
+    cfg = _config(args)
+    if args.action == "list-loaders":
+        loaders = modloaders.list_quilt_loaders(args.game_version)
+        for item in loaders[:args.limit]:
+            mark = "（稳定版）" if item.get("stable") else ""
+            print(f"{item.get('version')}{mark}")
+        return 0
+    result = modloaders.install_quilt(
+        cfg.game_path, args.game_version,
+        loader_version=args.loader_version, progress=_progress)
+    print(f"\nQuilt 安装完成：{result.version_id}")
+    print(f"启动：python -m mc_launcher launch {result.version_id}")
+    return 0
+
+
+def cmd_optifine(args) -> int:
+    from . import modloaders
+    cfg = _config(args)
+    if args.action == "list":
+        entries = modloaders.list_optifine_versions(args.game_version)
+        print("来源：BMCLAPI 镜像索引（OptiFine 官方无公开版本 API）")
+        if not entries:
+            print(f"Minecraft {args.game_version} 暂无 OptiFine。")
+            return 1
+        for e in entries[:args.limit]:
+            mark = "（预览版）" if e["preview"] else ""
+            print(f"{e['filename']}{mark}\t{e['forge']}")
+        return 0
+    java = find_java(cfg.java_path)
+    path = modloaders.install_optifine(
+        cfg.game_path, args.game_version, patch=args.patch,
+        java_path=java.path if java else cfg.java_path,
+        mode=args.mode, progress=_byte_progress)
+    print(f"\nOptiFine 处理完成：{path}")
+    if args.mode == "mods":
+        print("已放入 mods/，请用 Forge 版启动（或把该目录用于隔离实例）。")
+    else:
+        print("安装器已运行，请在版本列表选择生成的 OptiFine 版本启动。")
+    return 0
+
+
+def cmd_liteloader(args) -> int:
+    from . import modloaders
+    cfg = _config(args)
+    if args.action == "list":
+        entries = modloaders.list_liteloader_versions()
+        for e in entries:
+            print(f"{e['game_version']}\t{e['version']}")
+        print(modloaders.liteloader_instructions())
+        return 0
+    if args.action == "info":
+        print(modloaders.liteloader_instructions(args.game_version or "1.12.2"))
+        return 0
+    result = modloaders.install_liteloader(
+        cfg.game_path, args.game_version,
+        loader_version=args.loader_version, progress=_progress)
+    print(f"\nLiteLoader 安装完成：{result.version_id}")
+    print(f"启动：python -m mc_launcher launch {result.version_id}")
     return 0
 
 
@@ -360,15 +439,17 @@ def cmd_instances(args) -> int:
             print("暂无实例，用 instances add 创建。")
         for inst in store.list():
             mark = "（当前）" if active and active.name == inst.name else ""
+            iso = "\t隔离" if getattr(inst, "isolated", False) else ""
             print(f"{inst.name}{mark}\t{inst.game_version}\t{inst.loader}"
-                  f"\t{inst.memory_mb} MB")
+                  f"\t{inst.memory_mb} MB{iso}")
         return 0
     if args.action == "add":
         inst = Instance(name=args.name, game_version=args.game_version or "",
                         loader=args.loader,
                         loader_version=args.loader_version or "",
                         game_dir=args.instance_dir or "",
-                        memory_mb=args.memory or 2048)
+                        memory_mb=args.memory or 2048,
+                        isolated=bool(getattr(args, "isolated", False)))
         store.add(inst, overwrite=args.overwrite)
         print(f"实例已保存：{inst.name}")
         return 0
@@ -376,6 +457,23 @@ def cmd_instances(args) -> int:
         store.remove(args.name)
         print(f"实例已删除：{args.name}")
         return 0
+    if args.action in ("isolate", "check"):
+        from . import isolation
+        cfg = _config(args)
+        inst = store.get(args.name)
+        if inst is None:
+            print(f"实例不存在：{args.name}")
+            return 1
+        if args.action == "isolate":
+            inst.isolated = not args.disable
+            store.update(inst)
+            report = isolation.ensure_isolation(
+                inst, cfg.game_path, migrate=args.migrate)
+        else:
+            report = isolation.check_launch_consistency(
+                inst, cfg.game_path, config_game_dir=cfg.game_path)
+        print(report.summary())
+        return 0 if report.ok else 1
     if args.action == "use":
         inst = store.set_active(args.name)
         cfg = LauncherConfig.load()
@@ -739,6 +837,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印启动命令（隐藏 token）")
     p.add_argument("--install", action="store_true", help="未安装时先自动安装")
     p.add_argument("--server", help="启动后直连服务器（收藏名或 host[:port]）")
+    p.add_argument("--instance", help="按实例启动（隔离实例用独立 gameDir）")
     p.set_defaults(func=cmd_launch)
 
     p = sub.add_parser("java", parents=[common], help="检测 Java")
@@ -776,6 +875,41 @@ def build_parser() -> argparse.ArgumentParser:
                          help="下载并运行 NeoForge installer（需要 Java）")
     fp.add_argument("neoforge_version")
     p.set_defaults(func=cmd_neoforge)
+
+    p = sub.add_parser("quilt", parents=[common], help="Quilt 加载器")
+    qsub = p.add_subparsers(dest="action", required=True)
+    qp = qsub.add_parser("list-loaders", parents=[common], help="列出 loader 版本")
+    qp.add_argument("--game-version")
+    qp.add_argument("--limit", type=int, default=20)
+    qp = qsub.add_parser("install", parents=[common], help="为某游戏版本安装 Quilt")
+    qp.add_argument("game_version")
+    qp.add_argument("--loader-version", help="默认最新稳定版")
+    p.set_defaults(func=cmd_quilt)
+
+    p = sub.add_parser("optifine", parents=[common],
+                       help="OptiFine（版本索引来自 BMCLAPI 镜像）")
+    osub2 = p.add_subparsers(dest="action", required=True)
+    op2 = osub2.add_parser("list", parents=[common], help="查询可用 OptiFine 版本")
+    op2.add_argument("game_version")
+    op2.add_argument("--limit", type=int, default=20)
+    op2 = osub2.add_parser("install", parents=[common],
+                           help="下载并安装 OptiFine（installer 需 Java；mods 配合 Forge）")
+    op2.add_argument("game_version")
+    op2.add_argument("--patch", help="如 J3（默认最新正式版）")
+    op2.add_argument("--mode", default="installer",
+                     choices=["installer", "mods"])
+    p.set_defaults(func=cmd_optifine)
+
+    p = sub.add_parser("liteloader", parents=[common],
+                       help="LiteLoader（仅 ≤1.12.2 旧版）")
+    lsub = p.add_subparsers(dest="action", required=True)
+    lsub.add_parser("list", parents=[common], help="列出可用版本")
+    lp = lsub.add_parser("info", parents=[common], help="安装说明")
+    lp.add_argument("game_version", nargs="?")
+    lp = lsub.add_parser("install", parents=[common], help="生成 LiteLoader 独立版本")
+    lp.add_argument("game_version")
+    lp.add_argument("--loader-version")
+    p.set_defaults(func=cmd_liteloader)
 
     # --- Mod / 资源包 / 光影 ---
     p = sub.add_parser("mods", parents=[common],
@@ -844,13 +978,26 @@ def build_parser() -> argparse.ArgumentParser:
     ip.add_argument("name")
     ip.add_argument("--game-version")
     ip.add_argument("--loader", default="vanilla",
-                    choices=["vanilla", "fabric", "forge", "neoforge", "quilt"])
+                    choices=["vanilla", "fabric", "forge", "neoforge", "quilt",
+                         "optifine", "liteloader"])
     ip.add_argument("--loader-version")
+    ip.add_argument("--isolated", action="store_true",
+                    help="版本隔离（独立 mods/saves/config 等）")
     ip.add_argument("--instance-dir", help="实例游戏目录（留空自动分配）")
     ip.add_argument("--overwrite", action="store_true")
     ip = isub.add_parser("remove", parents=[common], help="删除实例")
     ip.add_argument("name")
     ip = isub.add_parser("use", parents=[common], help="切换到某实例")
+    ip.add_argument("name")
+    ip = isub.add_parser("isolate", parents=[common],
+                         help="开启/关闭版本隔离并建隔离目录")
+    ip.add_argument("name")
+    ip.add_argument("--migrate", default="none",
+                    choices=["none", "copy", "move"],
+                    help="把基础目录现有内容迁入隔离目录")
+    ip.add_argument("--disable", action="store_true", help="关闭隔离")
+    ip = isub.add_parser("check", parents=[common],
+                         help="检查隔离/gameDir 一致性")
     ip.add_argument("name")
     p.set_defaults(func=cmd_instances)
 

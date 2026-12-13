@@ -1,6 +1,6 @@
 # 云杉启动器（Spruce Launcher）
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.8）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.9）。
 
 对标 PCL2/HMCL 的功能清单与差距见 [ROADMAP.md](ROADMAP.md)。
 
@@ -16,9 +16,12 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.8）�
 - **Microsoft 正版登录**：OAuth 设备码流程 → Xbox Live → XSTS → Minecraft Services，并检查 entitlement（游戏所有权）与 profile。需要你自己配置 Azure Client ID（见下）。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
 - **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载页签）；同时提供命令行入口便于调试与脚本化。
-- **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge 并创建实例；Quilt 记录依赖待手动装）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
+- **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge/Quilt 并创建实例）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
 - **下载增强**：官方 / **BMCLAPI 镜像**源切换（覆盖 Mojang 元数据与 client、libraries、assets、Fabric/Forge/NeoForge/Quilt 的 meta 与 maven；登录、Modrinth、CurseForge、Adoptium 不走镜像）；多线程并发下载引擎（1–64 线程，聚合进度/速度/ETA，可暂停/取消）；断点续传（Range + `.part`）；文件补全与修复（按 version JSON 校验 client/libraries/natives/assets 缺失或哈希不符，dry-run 只报告）。
-- **Fabric**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中 Fabric 版本启动。
+- **Fabric / Quilt**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中对应版本启动；整合包 Quilt 依赖自动装。
+- **OptiFine**：查询可用版本并安装。OptiFine 官方无公开版本 API，索引与 jar 下载使用 BMCLAPI 镜像接口（界面/CLI 均标注来源）；可用 Java 运行官方安装器生成独立版本（无 Java 明确提示），或把 jar 放进 `mods/` 配合 Forge。
+- **LiteLoader**：仅 ≤1.12.2 旧版可选入口，版本列表、生成独立 profile 安装与手动说明（官方索引站不稳定时诚实报错）。
+- **版本隔离**：实例可开启隔离，独立 `mods/saves/config/resourcepacks/shaderpacks` 目录（可 copy/move 迁移现有内容、不覆盖），启动时 `--gameDir` 指向实例目录、versions/libraries/assets 共享基础目录，并有一致性检查。
 - **Forge / NeoForge**：查询可用版本、下载官方 installer 并用 Java 运行 `--installClient`（需要本机 Java；installer 生成的版本随后在版本列表中选择启动）。
 - **Mod / 资源包 / 光影管理**：列表、导入本地文件、启用/禁用（`.disabled` 后缀）、删除；集成 **Modrinth** 搜索并按游戏版本+加载器下载兼容文件。
 - **多实例**：保存多个配置档案（名称、游戏版本、加载器、游戏目录、内存），一键切换。
@@ -58,6 +61,12 @@ python -m mc_launcher launch 1.21.4 --install                 # 登录并启动�
 python -m mc_launcher fabric install 1.21.4                   # 安装 Fabric（最新稳定 loader）
 python -m mc_launcher forge list 1.21.4                       # 查询 Forge 版本
 python -m mc_launcher neoforge install 21.4.140               # 运行 NeoForge installer（需 Java）
+python -m mc_launcher quilt install 1.21.4                    # 安装 Quilt
+python -m mc_launcher optifine list 1.21.4                    # 查询 OptiFine（BMCLAPI 索引）
+python -m mc_launcher optifine install 1.21.4 --mode mods     # OptiFine 放进 mods 配合 Forge
+python -m mc_launcher liteloader list                         # LiteLoader 旧版列表
+python -m mc_launcher instances isolate 我的实例 --migrate copy  # 开启版本隔离并迁移
+python -m mc_launcher launch quilt-loader-0.26.0-1.21.4 --instance 我的实例
 python -m mc_launcher mods search sodium --game-version 1.21.4 --loader fabric
 python -m mc_launcher mods download sodium --game-version 1.21.4 --loader fabric
 python -m mc_launcher mods list --kind resourcepacks          # 资源包/光影同理
@@ -135,7 +144,8 @@ mc_launcher/
   java_detect.py  Java 检测与版本解析
   auth.py         Microsoft 设备码登录全流程
   launch.py       classpath/启动命令构造与启动
-  modloaders.py   Fabric / Forge / NeoForge
+  modloaders.py   Fabric / Quilt / Forge / NeoForge / OptiFine / LiteLoader
+  isolation.py    版本隔离（独立目录/迁移/一致性检查）
   content.py      Mod/资源包/光影管理 + Modrinth
   instances.py    多实例/配置档案
   backup.py       存档备份/恢复
@@ -155,7 +165,7 @@ SpruceLauncher.spec / build.py / .github/workflows/build.yml   打包
 
 ## 已知限制
 
-- Fabric 已完整支持；Forge / NeoForge 通过官方 installer 安装（需本机 Java），installer 的实际运行结果取决于其官方程序，未在所有版本上逐一验证。Quilt 可记录依赖但暂无自动安装（见 ROADMAP）。
+- Fabric / Quilt 已完整支持；Forge / NeoForge / OptiFine 通过官方 installer 安装（需本机 Java），installer 的实际运行结果取决于其官方程序，未在所有版本上逐一验证。OptiFine 版本索引来自 BMCLAPI 镜像（官方无公开 API）。LiteLoader 仅旧版且官方索引站不稳定。
 - CurseForge 整合包的 Mod 文件需要 API key 才能通过官方 API 自动下载；无 key 时生成待下载清单需手动补齐。
 - Java 自动下载提供 Temurin JRE 8/17/21；较新游戏版本需要 Java 21 或更高。
 - 正版登录依赖你自己的 Azure Client ID 及 Mojang 应用审核（见上）。

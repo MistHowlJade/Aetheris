@@ -128,7 +128,8 @@ class LauncherApp:
         ttk.Combobox(left, textvariable=self.loader_var, width=26,
                      state="readonly",
                      values=["vanilla", "fabric", "forge",
-                             "neoforge"]).pack(anchor="w", pady=(4, 4))
+                             "neoforge", "quilt", "optifine",
+                             "liteloader"]).pack(anchor="w", pady=(4, 4))
         ttk.Label(left, text="加载器版本（留空自动选推荐版）",
                   style="Muted.TLabel").pack(anchor="w")
         self.loader_version_var = tk.StringVar(value=self.cfg.loader_version)
@@ -426,10 +427,25 @@ class LauncherApp:
                 return
             if required and (java.major or 0) < required:
                 self.log(f"警告：该版本需要 Java {required}+，当前为 {java.version}。")
-            command = build_launch_command(version_json, cfg, profile,
-                                           java.path, server=server)
+            game_directory = None
+            try:
+                from . import isolation
+                from .instances import InstanceStore
+                active = InstanceStore().active()
+                if active is not None and active.isolated:
+                    report = isolation.ensure_isolation(active, cfg.game_path)
+                    game_directory = isolation.isolation_root(
+                        active, cfg.game_path)
+                    self.log(f"版本隔离：实例「{active.name}」gameDir="
+                             f"{game_directory}")
+            except Exception as exc:
+                self.log(f"隔离检查失败（按共享目录启动）：{exc}")
+            command = build_launch_command(
+                version_json, cfg, profile, java.path, server=server,
+                game_directory=game_directory)
             self.log(f"正在启动 Minecraft {version}（Java {java.version}）…")
-            code = launch_game(command, cfg.game_path, on_line=self.log)
+            code = launch_game(command, game_directory or cfg.game_path,
+                               on_line=self.log)
             self.log(f"游戏已退出，退出码 {code}。")
         self._run_async(work)
 
@@ -442,7 +458,7 @@ class LauncherApp:
         loader, game_version = cfg.loader, cfg.selected_version
         loader_version = cfg.loader_version or None
         if loader == "vanilla":
-            self.log("当前是原版，无需安装加载器；请先选择 fabric/forge/neoforge。")
+            self.log("当前是原版，无需安装加载器；请先选择 fabric/forge/neoforge/quilt/optifine/liteloader。")
             return
         if not game_version or "-" in game_version and loader != "neoforge":
             self.log("请先在版本列表选择原版游戏版本（如 1.21.4）。")
@@ -457,6 +473,48 @@ class LauncherApp:
                     loader_version=loader_version, progress=self._progress_cb)
                 self.log(f"Fabric 安装完成：{result.version_id}，"
                          "已自动选中该版本，可直接启动。")
+                self.events.put(("call", lambda: (
+                    self.version_var.set(result.version_id),
+                    self._apply_version_filter(),
+                    self.version_var.set(result.version_id))))
+            elif loader == "quilt":
+                self.log(f"正在为 {game_version} 安装 Quilt…")
+                result = modloaders.install_quilt(
+                    cfg.game_path, game_version,
+                    loader_version=loader_version, progress=self._progress_cb)
+                self.log(f"Quilt 安装完成：{result.version_id}，"
+                         "已自动选中该版本，可直接启动。")
+                self.events.put(("call", lambda: (
+                    self.version_var.set(result.version_id),
+                    self._apply_version_filter(),
+                    self.version_var.set(result.version_id))))
+            elif loader == "optifine":
+                java = find_java(cfg.java_path)
+                if java:
+                    self.log(f"正在下载 OptiFine 并运行安装器（{game_version}，"
+                             "来源 BMCLAPI 镜像，安装器窗口点 Install）…")
+                    modloaders.install_optifine(
+                        cfg.game_path, game_version, patch=loader_version,
+                        java_path=java.path, mode="installer",
+                        progress=self._progress_cb)
+                    self.log("OptiFine 安装器运行完成，请在版本列表选择生成的 "
+                             "OptiFine 版本启动。")
+                else:
+                    self.log("未检测到 Java，无法运行 OptiFine 安装器；"
+                             "改为把 OptiFine jar 放进 mods/ 配合 Forge 使用…")
+                    path = modloaders.install_optifine(
+                        cfg.game_path, game_version, patch=loader_version,
+                        mode="mods", progress=self._progress_cb)
+                    self.log(f"OptiFine 已放入 mods/：{path.name}，"
+                             "请用 Forge 版启动。")
+                self.events.put(("call", self._apply_version_filter))
+            elif loader == "liteloader":
+                self.log(f"正在为 {game_version} 安装 LiteLoader（旧版）…")
+                result = modloaders.install_liteloader(
+                    cfg.game_path, game_version,
+                    loader_version=loader_version, progress=self._progress_cb)
+                self.log(f"LiteLoader 安装完成：{result.version_id}，"
+                         "已自动选中该版本。")
                 self.events.put(("call", lambda: (
                     self.version_var.set(result.version_id),
                     self._apply_version_filter(),
@@ -694,6 +752,18 @@ class LauncherApp:
         ttk.Label(tab, text="实例保存游戏版本、加载器、内存与游戏目录，"
                             "切换后自动应用到「启动」页。",
                   style="Muted.TLabel").pack(anchor="w")
+        iso_row = ttk.Frame(tab)
+        iso_row.pack(fill="x", pady=(6, 0))
+        self.instance_isolated_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            iso_row, text="版本隔离（独立 mods/saves/config/resourcepacks/shaderpacks）",
+            variable=self.instance_isolated_var).pack(side="left")
+        self.instance_migrate_var = tk.StringVar(value="none")
+        ttk.Combobox(iso_row, textvariable=self.instance_migrate_var,
+                     width=10, state="readonly",
+                     values=["none", "copy", "move"]).pack(side="left", padx=(8, 4))
+        ttk.Button(iso_row, text="应用隔离到选中实例",
+                   command=self.apply_isolation).pack(side="left")
         self.instance_list = tk.Listbox(tab, height=12, bg="#14171c", fg=FG,
                                         borderwidth=0, highlightthickness=0)
         self.instance_list.pack(fill="both", expand=True, pady=(6, 0))
@@ -708,9 +778,10 @@ class LauncherApp:
         self.instance_list.delete(0, "end")
         for inst in self._instances:
             mark = "（当前）" if active and active.name == inst.name else ""
+            iso = "  隔离" if getattr(inst, "isolated", False) else ""
             self.instance_list.insert(
                 "end", f"{inst.name}{mark}  {inst.game_version}  "
-                       f"{inst.loader}  {inst.memory_mb} MB")
+                       f"{inst.loader}  {inst.memory_mb} MB{iso}")
 
     def save_instance(self) -> None:
         name = self.instance_name_var.get().strip()
@@ -723,8 +794,9 @@ class LauncherApp:
         store.add(Instance(name=name, game_version=cfg.selected_version,
                            loader=cfg.loader,
                            loader_version=cfg.loader_version,
-                           game_dir=cfg.game_dir, memory_mb=cfg.memory_mb,
-                           java_path=cfg.java_path, jvm_args=cfg.jvm_args),
+                           game_dir="", memory_mb=cfg.memory_mb,
+                           java_path=cfg.java_path, jvm_args=cfg.jvm_args,
+                           isolated=bool(self.instance_isolated_var.get())),
                   overwrite=True)
         self.log(f"实例已保存：{name}")
         self.refresh_instances()
@@ -755,6 +827,27 @@ class LauncherApp:
         self.refresh_instances()
         self.refresh_content()
         self.refresh_backup()
+
+    def apply_isolation(self) -> None:
+        inst = self._selected_instance()
+        if inst is None:
+            self.log("请先选择一个实例。")
+            return
+        cfg = self._collect_config()
+        migrate = self.instance_migrate_var.get()
+
+        def work() -> None:
+            from . import isolation
+            from .instances import InstanceStore
+            store = InstanceStore()
+            current = store.get(inst.name)
+            current.isolated = bool(self.instance_isolated_var.get())
+            store.update(current)
+            report = isolation.ensure_isolation(
+                current, cfg.game_path, migrate=migrate)
+            self.log(report.summary())
+            self.events.put(("call", self.refresh_instances))
+        self._run_async(work)
 
     def delete_instance(self) -> None:
         inst = self._selected_instance()

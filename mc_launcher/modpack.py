@@ -436,11 +436,11 @@ def _default_loader_installer(info: ModpackInfo, game_dir: Path,
                 game_dir, info.loader_version, java_path=java_path or None)
             return True, f"已自动安装 NeoForge {info.loader_version}。"
         if info.loader == "quilt":
-            install_version(game_version, game_dir, progress=progress,
-                            source=source)
-            return False, (f"已安装 Minecraft {game_version} 原版；Quilt "
-                           f"{info.loader_version} 暂无自动安装逻辑"
-                           "（见 ROADMAP），请手动安装 Quilt 后再启动。")
+            modloaders.install_quilt(
+                game_dir, game_version,
+                loader_version=info.loader_version or None,
+                progress=progress)
+            return True, f"已自动安装 Minecraft {game_version} + Quilt {info.loader_version}。"
         install_version(game_version, game_dir, progress=progress,
                         source=source)
         return True, f"已自动安装 Minecraft {game_version} 原版。"

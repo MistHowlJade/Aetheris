@@ -2,7 +2,8 @@
 import sys
 
 _CLI_COMMANDS = {"list-versions", "install", "launch", "java", "login",
-                 "fabric", "forge", "neoforge", "mods", "backup",
+                 "fabric", "forge", "neoforge", "quilt", "optifine", "liteloader",
+                 "mods", "backup",
                  "java-download", "instances", "servers", "crash",
                  "screenshots", "options", "datapacks", "modpack",
                  "download", "repair",

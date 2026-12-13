@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterator, Union
 
 from .config import default_config_path
 
-LOADERS = ("vanilla", "fabric", "forge", "neoforge", "quilt")
+LOADERS = ("vanilla", "fabric", "forge", "neoforge", "quilt",
+           "optifine", "liteloader")
 
 # Windows 保留文件名
 _RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
@@ -39,11 +40,18 @@ class Instance:
     memory_mb: int = 2048
     java_path: str = ""           # 留空 = 自动检测
     jvm_args: str = ""
+    isolated: bool = False        # 版本隔离：独立 mods/saves/config 等
+    isolated_dirs: list = field(default_factory=lambda: [
+        "mods", "saves", "config", "resourcepacks", "shaderpacks"])
 
     def __post_init__(self) -> None:
         self.name = str(self.name or "").strip()
         loader = str(self.loader or "vanilla").strip().lower()
         self.loader = loader if loader in LOADERS else "vanilla"
+        self.isolated = bool(self.isolated)
+        from .isolation import ISOLATED_DIRS
+        chosen = [d for d in (self.isolated_dirs or []) if d in ISOLATED_DIRS]
+        self.isolated_dirs = chosen or list(ISOLATED_DIRS)
         try:
             self.memory_mb = max(512, min(int(self.memory_mb), 65536))
         except (TypeError, ValueError):
@@ -75,6 +83,8 @@ class Instance:
         """
         if not self.game_version:
             return ""
+        if self.loader == "liteloader":
+            return f"{self.game_version}-LiteLoader"
         if self.loader == "vanilla" or not self.loader_version:
             return self.game_version
         if self.loader == "fabric":
@@ -85,6 +95,10 @@ class Instance:
             return f"{self.game_version}-forge-{self.loader_version}"
         if self.loader == "neoforge":
             return f"neoforge-{self.loader_version}"
+        if self.loader == "optifine":
+            return f"{self.game_version}-OptiFine_HD_U_{self.loader_version}"
+        if self.loader == "liteloader":
+            return f"{self.game_version}-LiteLoader"
         return self.game_version
 
 

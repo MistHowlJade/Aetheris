@@ -55,8 +55,15 @@ def build_launch_command(version_json: dict, config: LauncherConfig,
                          profile: AuthProfile, java_path: str,
                          os_name: str | None = None,
                          arch: str | None = None,
-                         server: str | None = None) -> list[str]:
-    """server 非空时追加一键加入参数（直连该服务器，见 servers.quick_join_args）。"""
+                         server: str | None = None,
+                         game_directory: str | Path | None = None,
+                         extra_jvm_args: list[str] | None = None) -> list[str]:
+    """server 非空时追加一键加入参数（直连该服务器，见 servers.quick_join_args）。
+
+    game_directory（版本隔离）：--gameDir 指向它（mods/saves 等落点），
+    而 versions/libraries/assets 仍在 config.game_dir 基础目录。
+    extra_jvm_args：额外 JVM 参数（如 authlib-injector 的 -javaagent），
+    插在内存参数之后、版本 arguments.jvm 之前。"""
     os_name, arch = (os_name, arch) if os_name and arch else current_platform()
     game_dir = config.game_path
     version_id = version_json.get("id") or config.selected_version
@@ -72,7 +79,7 @@ def build_launch_command(version_json: dict, config: LauncherConfig,
     variables = {
         "auth_player_name": profile.name,
         "version_name": version_id,
-        "game_directory": str(game_dir),
+        "game_directory": str(Path(game_directory).expanduser()) if game_directory else str(game_dir),
         "assets_root": str(assets_dir),
         "assets_index_name": asset_index_id,
         "auth_uuid": profile.uuid,
@@ -98,6 +105,8 @@ def build_launch_command(version_json: dict, config: LauncherConfig,
                           f"-Xms{min(config.memory_mb, 512)}M"]
     if config.jvm_args.strip():
         command += shlex.split(config.jvm_args, posix=(os_name != "windows"))
+    if extra_jvm_args:
+        command += list(extra_jvm_args)
 
     arguments = version_json.get("arguments") or {}
     if arguments.get("jvm"):

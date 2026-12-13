@@ -1,5 +1,26 @@
 # 更新日志
 
+## v0.9.0（2026-12-13）
+- Quilt 一键安装：meta.quiltmc.org/v3 loader 列表（beta 识别稳定版）+
+  profile 合并（与 Fabric 共用逻辑）+ libraries 下载；整合包 Quilt
+  依赖接通自动装；GUI 加载器下拉新增 quilt，CLI `quilt list-loaders/install`。
+- OptiFine：版本查询与安装入口。官方无公开版本 API，索引与 jar 下载
+  使用 BMCLAPI 镜像接口并诚实标注；installer 方式下载 jar 用 Java
+  运行官方安装器（无 Java 明确提示且不白下载），mods 方式放进 mods/
+  配合 Forge。CLI `optifine list/install [--patch] [--mode]`，GUI 同入口。
+- LiteLoader 旧版可选入口（≤1.12.2）：versions.json 解析、生成独立
+  profile（LaunchWrapper+LiteLoaderTweaker）安装、安装说明；官方索引
+  站不稳定时诚实报错。CLI `liteloader list/info/install`。
+- 版本隔离完善：实例 isolated 开关 + 隔离目录子集（mods/saves/config/
+  resourcepacks/shaderpacks），迁移现有内容 copy/move（不覆盖已有），
+  启动 --gameDir 指向实例目录而 versions/libraries/assets 共享基础
+  目录，gameDir 一致性检查。CLI `instances add --isolated` /
+  `instances isolate [--migrate] [--disable]` / `instances check` /
+  `launch --instance`；GUI 实例页隔离勾选+迁移方式+应用按钮，
+  启动自动用当前隔离实例。
+- 单元测试增至 191 个（Quilt/OptiFine/LiteLoader mock 元数据、隔离
+  迁移与启动一致性）。
+
 ## v0.8.0（2026-12-13）
 - 下载增强：BMCLAPI 镜像源切换（配置 download_source + GUI 下载页签
   + CLI `download source` / `--source`；URL 重写覆盖 piston-meta/

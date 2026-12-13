@@ -18,7 +18,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 | 多账号切换 | ✅ | ⬜ 单账号（keyring 保存 refresh token） | 后续批次 |
 | 皮肤/披风管理 | ✅ | ⬜ | 后续批次 |
 | 启动参数（内存/JVM/窗口/游戏目录） | ✅ | ✅ | — |
-| 版本隔离（每版本独立目录） | ✅ | 🟡 多实例独立游戏目录；同目录内版本未隔离 mods | 后续批次评估 |
+| 版本隔离（每版本独立目录） | ✅ | ✅ v0.9：实例隔离开关，独立 mods/saves/config/resourcepacks/shaderpacks，copy/move 迁移，--gameDir 与基础目录拆分+一致性检查 | — |
 | 快速启动/桌面快捷方式 | ✅ | ⬜ | 后续批次 |
 
 ## 二、版本与加载器安装
@@ -29,9 +29,9 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 | Fabric 安装 | ✅ | ✅ meta API + profile 合并 | — |
 | Forge 安装 | ✅ | 🟡 下载官方 installer 用 Java 运行（非静默解析 install_profile） | 后续批次做静默安装 |
 | NeoForge 安装 | ✅ | 🟡 同上，官方 installer | 同上 |
-| Quilt 安装 | ✅ | 🟡 整合包/实例可记录 Quilt 依赖，暂无自动安装 | 后续批次 |
-| OptiFine 安装 | ✅ | ⬜ | 后续批次 |
-| LiteLoader / 旧版本特殊处理 | ✅ | ⬜ 重点保证 1.12+ | 视需求 |
+| Quilt 安装 | ✅ | ✅ v0.9：meta.quiltmc.org profile 合并一键安装，整合包 Quilt 依赖自动装 | — |
+| OptiFine 安装 | ✅ | 🟡 v0.9：BMCLAPI 索引查询（官方无公开 API，诚实标注）+ installer 运行/mods 两种方式 | — |
+| LiteLoader / 旧版本特殊处理 | ✅ | 🟡 v0.9：≤1.12.2 版本列表/profile 生成安装/说明；官方索引站不稳定时报错 | — |
 | Java 自动下载/多版本管理 | ✅ | 🟡 Temurin JRE 8/17/21 自动下载；无多 Java 列表管理 UI | 后续批次 |
 | 按版本自动选 Java | ✅ | 🟡 按 javaVersion 提示/校验，未自动切换已装多版本 | 后续批次 |
 
@@ -93,6 +93,10 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 - [x] 批次 2（v0.8.0）：下载增强——BMCLAPI 镜像源切换、多线程并发
   下载引擎（进度/速度/ETA/暂停/取消）、断点续传、文件补全与修复
   （dry-run 报告）、GUI 下载页签、CLI download/repair。
-- [ ] 后续批次候选：Quilt/OptiFine 安装、外置登录与皮肤、实例导入
-  导出、世界 NBT 解析、JVM 预设、首页/主题、启动器自更新、
-  Forge/NeoForge 静默安装、整合包导出、Mod 更新检查。
+- [x] 批次 3（v0.9.0）：加载器补全+版本隔离——Quilt 一键安装（整合包
+  自动装接通）、OptiFine 查询/安装（BMCLAPI 索引诚实标注，
+  installer/mods 两方式）、LiteLoader 旧版入口、实例版本隔离
+  （独立目录/迁移/gameDir 一致性）。
+- [ ] 后续批次候选：外置登录与皮肤、实例导入导出、世界 NBT 解析、
+  JVM 预设、首页/主题、启动器自更新、Forge/NeoForge 静默安装、
+  整合包导出、Mod 更新检查。
