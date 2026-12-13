@@ -156,7 +156,9 @@ def _find_java_under(root: Path) -> Path | None:
         return None
     # 层级浅的优先（真正的 JRE 根），同层按路径排序保证确定性
     candidates.sort(key=lambda p: (len(p.parts), str(p)))
-    return candidates[0]
+    # 统一返回 resolve 后的绝对路径：macOS /var->/private/var、
+    # Windows 短路径名（RUNNER~1）展开后与 download_java 返回值一致
+    return candidates[0].resolve()
 
 
 def find_downloaded_java(runtimes_dir: Path, major: int) -> Path | None:

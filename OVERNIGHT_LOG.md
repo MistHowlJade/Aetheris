@@ -97,3 +97,14 @@
 - 未推送 GitHub，待主 agent 推送（本批不改 workflows 与打包文件）。
 - 未验证：真实游戏内数据包生效、真实 Mod 组合（用构造 jar/zip 覆盖解析
   与检查逻辑）；Windows/macOS 打开截图目录命令仅构造层测试。
+
+## 2026-12-13 晚 — 限额重置后继续
+- v0.3+v0.4 推送成功 commit f318b1b；路线图 c 截图管理+options 编辑器
+  (v0.5.0)、d 数据包管理+Mod 依赖检查 (v0.6.0) 完成，145 测试通过，
+  推送 commit bf9cc76。仓库已改名为 MistHowlJade/Spruce-Launcher。
+- Actions 构建 #2/#3 失败：Windows/macOS 单元测试失败（Linux 通过），
+  无 Release。加 CI annotation 诊断定位：DownloadJavaTest 路径 resolve
+  不一致（mac /private、Win 短路径名）、截图 open_dir 测试分隔符。
+  已修复并重新推送（见 git 历史），构建结果待核实。
+- workflow 里 Release 名称/tag 仍写 v0.2.0（集成无 workflows 权限，
+  需浏览器更新）；产物文件名不受影响。

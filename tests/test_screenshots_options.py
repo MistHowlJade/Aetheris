@@ -134,12 +134,13 @@ class ScreenshotListDeleteTest(unittest.TestCase):
             shots.delete_screenshot(self.game, "missing.png")
 
     def test_open_dir_command_per_platform(self):
+        target = str(Path("/tmp/x"))  # Windows 上分隔符为反斜杠
         self.assertEqual(shots.open_dir_command("/tmp/x", "Windows"),
-                         ["explorer", "/tmp/x"])
+                         ["explorer", target])
         self.assertEqual(shots.open_dir_command("/tmp/x", "Darwin"),
-                         ["open", "/tmp/x"])
+                         ["open", target])
         self.assertEqual(shots.open_dir_command("/tmp/x", "Linux"),
-                         ["xdg-open", "/tmp/x"])
+                         ["xdg-open", target])
 
     def test_open_dir_injected_runner_creates_dir(self):
         commands = []
