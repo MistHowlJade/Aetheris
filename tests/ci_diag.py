@@ -12,6 +12,7 @@ if os.environ.get("GITHUB_ACTIONS") == "true" and not getattr(
     def _annotate(kind, test, err):
         try:
             msg = f"{kind} {test.id()}: {err[0].__name__}: {err[1]}"
+            msg = msg.encode("ascii", "backslashreplace").decode("ascii")
             msg = msg.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
             print(f"::error::{msg[:900]}", flush=True)
         except Exception:
