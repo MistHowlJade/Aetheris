@@ -1,5 +1,25 @@
 # 更新日志
 
+## v0.10.0（2026-12-13）
+- 多账户档案：accounts.json 存非敏感档案（Microsoft/authlib 类型、
+  显示名、uuid、外置服务器/用户名），当前账户切换、删除（连带清
+  keyring token）；token 不明文落盘——refresh/access token 仅进系统
+  keyring（每账户一个条目），无 keyring 不持久化。CLI
+  `account list/add-microsoft/add-authlib/use/remove`，
+  `launch --account <id/角色名> [--role]`。
+- 皮肤/披风：Minecraft Services API 客户端（profile/skins/capes）：
+  查看当前皮肤/披风与可用披风、预览图下载、上传皮肤 PNG 文件
+  （multipart）/URL 更换（classic/slim）、重置皮肤、披风切换/隐藏；
+  无正版 token 明确提示。CLI `skin show [--preview]/upload/url/reset/
+  cape/hide-cape`，GUI 新增「账户」页签（含皮肤预览图）。
+- authlib-injector 外置登录：用户自填合法 Yggdrasil 服务器（强制
+  https，localhost 除外），元数据获取、authenticate/refresh/validate/
+  invalidate/signout、角色选择；启动自动下载 authlib-injector jar
+  （latest.json 元数据 + sha256 校验）并注入
+  `-javaagent:<jar>=<服务器>`。密码只用于当次登录、不落盘不写日志；
+  明确不支持离线/盗版绕过。CLI `authlib metadata/login/validate/download`。
+- 单元测试增至 208 个（账户存储/皮肤 API/authlib 全 mock）。
+
 ## v0.9.0（2026-12-13）
 - Quilt 一键安装：meta.quiltmc.org/v3 loader 列表（beta 识别稳定版）+
   profile 合并（与 Fabric 共用逻辑）+ libraries 下载；整合包 Quilt

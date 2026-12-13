@@ -14,9 +14,9 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 |---|---|---|---|
 | Microsoft 正版登录 | ✅ | 🟡 设备码 OAuth 全流程已实现，需用户自备 Azure Client ID 并通过 Mojang 应用审核（所有第三方启动器同此限制） | 保持；审核通过后实测 |
 | 离线登录 | ✅ | 🚫 不支持离线/盗版启动（项目定位，正版 only） | 不做 |
-| 外置登录（authlib-injector / Yggdrasil） | ✅ | ⬜ | 后续批次 |
-| 多账号切换 | ✅ | ⬜ 单账号（keyring 保存 refresh token） | 后续批次 |
-| 皮肤/披风管理 | ✅ | ⬜ | 后续批次 |
+| 外置登录（authlib-injector / Yggdrasil） | ✅ | ✅ v0.10：元数据/authenticate/refresh/validate/角色选择，jar 下载 sha256 校验，-javaagent 注入；仅合法服务器、强制 https | — |
+| 多账号切换 | ✅ | ✅ v0.10：多账户档案（Microsoft+外置），当前切换/删除，token 仅 keyring | — |
+| 皮肤/披风管理 | ✅ | ✅ v0.10：Minecraft Services API 查看/预览/上传/URL 换肤/披风切换隐藏 | — |
 | 启动参数（内存/JVM/窗口/游戏目录） | ✅ | ✅ | — |
 | 版本隔离（每版本独立目录） | ✅ | ✅ v0.9：实例隔离开关，独立 mods/saves/config/resourcepacks/shaderpacks，copy/move 迁移，--gameDir 与基础目录拆分+一致性检查 | — |
 | 快速启动/桌面快捷方式 | ✅ | ⬜ | 后续批次 |
@@ -97,6 +97,9 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
   自动装接通）、OptiFine 查询/安装（BMCLAPI 索引诚实标注，
   installer/mods 两方式）、LiteLoader 旧版入口、实例版本隔离
   （独立目录/迁移/gameDir 一致性）。
-- [ ] 后续批次候选：外置登录与皮肤、实例导入导出、世界 NBT 解析、
+- [x] 批次 4（v0.10.0）：账户与皮肤+外置登录——多账户档案切换、
+  皮肤/披风预览与更换（Minecraft Services API）、authlib-injector
+  外置登录（Yggdrasil 全流程 + javaagent 注入）。
+- [ ] 后续批次候选：实例导入导出、世界 NBT 解析、
   JVM 预设、首页/主题、启动器自更新、Forge/NeoForge 静默安装、
   整合包导出、Mod 更新检查。

@@ -158,3 +158,22 @@
 - 测试 191/191 通过（新增 17）。未验证：Quilt/OptiFine/LiteLoader
   真实下载安装与启动、OptiFine 安装器 GUI、LiteLoader 官方索引
   （站 500）。
+
+## 对标 PCL2/HMCL 批次 4（2026-12-13 晚）— 账户皮肤+外置登录（v0.10）
+- v0.9 推送成功 commit 4b2528d（46 文件），Actions/Release 待核实。
+- accounts.py：多账户档案（accounts.json 无 token/密码、防御性剥离
+  秘密字段）、当前切换/删除连带清 keyring、SkinClient（Minecraft
+  Services profile/skins/capes、multipart 上传、URL 换肤、预览图
+  PNG 校验、无 token 明确提示）。auth.py TokenStore 多 key，
+  Microsoft 登录按 ms:<uuid> 存 refresh。
+- authlib.py：Yggdrasil 元数据/authenticate/refresh/validate/
+  invalidate/signout、角色选择、https 强制、latest.json 元数据
+  实测（1.2.8 build 56 + sha256）、jar 下载 sha256 校验、
+  -javaagent 注入。CLI account/skin/authlib + launch --account；
+  GUI「账户」页签（12 页签 Xvfb 冒烟通过），启动按当前账户登录。
+- 测试 208/208 通过（新增 17，mock HTTP）；CLI dry-run 外置注入
+  冒烟通过。未验证：真实正版皮肤 API、真实 Yggdrasil 服务器登录
+  与游戏内注入（无真实账号，按约束不测）。
+- v0.10 推送：首次因服务重启中断（核实远端未应用），重试审批超时
+  未执行；远端停在 v0.9 commit 4b2528d，v0.10 在本地+源码包，
+  manifest ~/workspace/spruce-paths.bin（49 文件），待用户批准重试。

@@ -1,6 +1,6 @@
 # 云杉启动器（Spruce Launcher）
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.9）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.10）。
 
 对标 PCL2/HMCL 的功能清单与差距见 [ROADMAP.md](ROADMAP.md)。
 
@@ -14,8 +14,11 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.9）�
 - **版本安装**：下载 version JSON、`client.jar`、libraries（按 OS rules 过滤）、natives 并解压、assets index 与全部 assets objects；每个文件做 **SHA1 校验**，已存在且校验通过的文件自动跳过（可重复运行做修复）。
 - **Java 检测**：按「设置路径 → `JAVA_HOME` → `PATH` → 常见安装路径」查找，显示版本；按版本 JSON 的 `javaVersion` 提示所需 Java 大版本（如 1.21+ 需要 Java 21）。也可以在界面点「下载 Java」或用 `java-download` 命令自动下载 Temurin JRE 8/17/21。
 - **Microsoft 正版登录**：OAuth 设备码流程 → Xbox Live → XSTS → Minecraft Services，并检查 entitlement（游戏所有权）与 profile。需要你自己配置 Azure Client ID（见下）。
+- **多账户**：保存多个账户档案（Microsoft 正版 / 外置登录）并切换当前账户；档案文件不含 token/密码，token 仅存系统 keyring（无 keyring 不持久化）。
+- **皮肤/披风**：查看当前皮肤/披风与可用披风、预览图、上传皮肤 PNG 或用 URL 更换（classic/slim）、重置皮肤、切换/隐藏披风（需 Microsoft 正版登录，外置账户到其服务器网站改）。
+- **外置登录（authlib-injector）**：填入合法 Yggdrasil 服务器地址（如 LittleSkin 等皮肤站/社区服务器，强制 https）登录，支持角色选择，启动自动下载校验 authlib-injector 并 `-javaagent` 注入。密码不保存；**不支持离线/盗版绕过**。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
-- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载页签）；同时提供命令行入口便于调试与脚本化。
+- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载 / 账户页签）；同时提供命令行入口便于调试与脚本化。
 - **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge/Quilt 并创建实例）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
 - **下载增强**：官方 / **BMCLAPI 镜像**源切换（覆盖 Mojang 元数据与 client、libraries、assets、Fabric/Forge/NeoForge/Quilt 的 meta 与 maven；登录、Modrinth、CurseForge、Adoptium 不走镜像）；多线程并发下载引擎（1–64 线程，聚合进度/速度/ETA，可暂停/取消）；断点续传（Range + `.part`）；文件补全与修复（按 version JSON 校验 client/libraries/natives/assets 缺失或哈希不符，dry-run 只报告）。
 - **Fabric / Quilt**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中对应版本启动；整合包 Quilt 依赖自动装。
@@ -67,6 +70,12 @@ python -m mc_launcher optifine install 1.21.4 --mode mods     # OptiFine 放进 
 python -m mc_launcher liteloader list                         # LiteLoader 旧版列表
 python -m mc_launcher instances isolate 我的实例 --migrate copy  # 开启版本隔离并迁移
 python -m mc_launcher launch quilt-loader-0.26.0-1.21.4 --instance 我的实例
+python -m mc_launcher account list                            # 多账户档案
+python -m mc_launcher account add-authlib https://littleskin.cn/api/yggdrasil 你的用户名
+python -m mc_launcher launch 1.21.4 --account 角色名          # 按账户启动（含外置注入）
+python -m mc_launcher skin show --preview skin.png            # 皮肤/披风+预览图
+python -m mc_launcher skin upload my-skin.png --variant slim  # 上传换肤
+python -m mc_launcher authlib metadata https://littleskin.cn/api/yggdrasil
 python -m mc_launcher mods search sodium --game-version 1.21.4 --loader fabric
 python -m mc_launcher mods download sodium --game-version 1.21.4 --loader fabric
 python -m mc_launcher mods list --kind resourcepacks          # 资源包/光影同理
@@ -146,6 +155,8 @@ mc_launcher/
   launch.py       classpath/启动命令构造与启动
   modloaders.py   Fabric / Quilt / Forge / NeoForge / OptiFine / LiteLoader
   isolation.py    版本隔离（独立目录/迁移/一致性检查）
+  accounts.py     多账户档案 + 皮肤/披风 API
+  authlib.py      authlib-injector 外置登录（Yggdrasil）
   content.py      Mod/资源包/光影管理 + Modrinth
   instances.py    多实例/配置档案
   backup.py       存档备份/恢复

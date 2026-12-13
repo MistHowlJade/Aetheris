@@ -20,6 +20,9 @@
   python -m mc_launcher optifine list 1.21.4        # 查询 OptiFine（BMCLAPI 索引）
   python -m mc_launcher liteloader list             # LiteLoader 旧版列表
   python -m mc_launcher instances isolate 我的实例 --migrate copy  # 版本隔离
+  python -m mc_launcher account list                # 多账户档案
+  python -m mc_launcher skin show                   # 皮肤/披风（需正版登录）
+  python -m mc_launcher authlib metadata <服务器>   # 外置登录服务器元数据
 """
 from __future__ import annotations
 
@@ -93,6 +96,74 @@ def _login(cfg: LauncherConfig) -> AuthProfile:
     if not auth.store.persistent:
         print("提示：未安装 keyring，登录状态不会保存，下次需重新登录。")
     return profile
+
+
+def _login_account(cfg: LauncherConfig, account, role=None):
+    """按账户档案登录，返回 (AuthProfile, extra_jvm_args)。
+    Microsoft：keyring refresh 优先，否则设备码；authlib：keyring 中
+    保存的 access/client token 先 validate/refresh，失效则密码登录
+    （getpass 输入，密码不落盘）。"""
+    from .accounts import AccountStore
+    store = AccountStore()
+    if account.kind == "microsoft":
+        auth = MicrosoftAuth(cfg.effective_client_id())
+        profile = None
+        try:
+            profile = auth.login_with_stored_refresh(
+                token_key=account.token_key)
+        except AuthError:
+            profile = None
+        if profile is None:
+            def show_code(dc) -> None:
+                print(f"请在浏览器打开 {dc.verification_uri}，"
+                      f"输入代码：{dc.user_code}")
+            profile = auth.login_with_device_code(
+                show_code, token_key=account.token_key)
+        account.display_name, account.uuid = profile.name, profile.uuid
+        store.add(account)
+        print(f"已登录：{profile.masked()}")
+        return profile, []
+    # authlib 外置登录
+    from . import authlib
+    client = authlib.YggdrasilClient(account.server_url)
+    saved = store.tokens.load_refresh_token(key=account.token_key)
+    session = None
+    if saved:
+        try:
+            saved_data = __import__("json").loads(saved)
+            if client.validate(saved_data["access_token"],
+                               saved_data.get("client_token", "")):
+                session = authlib.YggdrasilSession(
+                    access_token=saved_data["access_token"],
+                    client_token=saved_data.get("client_token", ""),
+                    profiles=[{"id": account.uuid,
+                               "name": account.display_name}],
+                    selected={"id": account.uuid,
+                              "name": account.display_name})
+            else:
+                session = client.refresh(
+                    saved_data["access_token"],
+                    saved_data.get("client_token", ""),
+                    selected_profile={"id": account.uuid,
+                                      "name": account.display_name})
+        except Exception:
+            session = None
+    if session is None:
+        import getpass
+        username = account.username or input("外置登录用户名/邮箱：").strip()
+        password = getpass.getpass("外置登录密码（不保存）：")
+        session = client.authenticate(username, password)
+        account.username = username
+    profile = session.to_auth_profile(role=role)
+    account.display_name, account.uuid = profile.name, profile.uuid
+    store.add(account)
+    import json as _json
+    store.tokens.save_refresh_token(_json.dumps({
+        "access_token": session.access_token,
+        "client_token": session.client_token}), key=account.token_key)
+    jar = authlib.download_authlib_injector(cfg.game_path)
+    print(f"已外置登录：{profile.name} @ {account.server_url}")
+    return profile, [authlib.javaagent_arg(jar, account.server_url)]
 
 
 def cmd_list_versions(args) -> int:
@@ -185,16 +256,35 @@ def cmd_launch(args) -> int:
         from .servers import ServerStore
         entry = ServerStore().get(server)
         server = entry.address if entry else server
+    account = None
+    if getattr(args, "account", None):
+        from .accounts import AccountStore
+        account = AccountStore().get(args.account)
+        if account is None:
+            print(f"账户不存在：{args.account}（先用 account list 查看）")
+            return 1
     if args.dry_run:
         # 仅打印命令结构，token 为占位符，不启动、不绕过正版验证
-        profile = AuthProfile(name="<你的角色名>", uuid="<uuid>",
-                              access_token="<access-token>")
-        command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory)
+        profile = AuthProfile(
+            name=(account.display_name if account else "<你的角色名>"),
+            uuid=(account.uuid if account else "<uuid>"),
+            access_token="<access-token>",
+            user_type="mojang" if account and account.kind == "authlib" else "msa")
+        extra = []
+        if account and account.kind == "authlib":
+            from . import authlib
+            jar = cfg.game_path / "authlib-injector" / "authlib-injector.jar"
+            extra = [authlib.javaagent_arg(jar, account.server_url)]
+        command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory, extra_jvm_args=extra)
         print(mask_command(command, profile))
         return 0
 
-    profile = _login(cfg)
-    command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory)
+    if account is not None:
+        profile, extra_jvm = _login_account(
+            cfg, account, role=getattr(args, "role", None))
+    else:
+        profile, extra_jvm = _login(cfg), []
+    command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory, extra_jvm_args=extra_jvm)
     print(f"正在启动 Minecraft {args.version}…（日志："
           f"{cfg.game_path / 'logs' / 'mc-launcher-latest.log'}）")
     return launch_game(command, game_directory or cfg.game_path, on_line=print)
@@ -806,6 +896,185 @@ def cmd_repair(args) -> int:
     return 0 if report.healthy or not args.dry_run else 1
 
 
+def cmd_account(args) -> int:
+    from .accounts import Account, AccountStore
+    cfg = _config(args)
+    store = AccountStore()
+    if args.action == "list":
+        active = store.active()
+        if not store.list():
+            print("暂无账户档案。用 account add-microsoft 或 "
+                  "account add-authlib 添加。")
+        for account in store.list():
+            mark = "（当前）" if active and active.id == account.id else ""
+            print(f"{account.id}\t{account.label()}{mark}\t{account.uuid}")
+        print("说明：token 只存系统 keyring（无 keyring 不持久化），"
+              "accounts.json 不含 token/密码。")
+        return 0
+    if args.action == "add-microsoft":
+        auth = MicrosoftAuth(cfg.effective_client_id())
+
+        def show_code(dc) -> None:
+            print(f"请在浏览器打开 {dc.verification_uri}，"
+                  f"输入代码：{dc.user_code}（等待登录…）")
+        profile = auth.login_with_device_code(show_code)
+        account = store.add(Account(kind="microsoft",
+                                    display_name=profile.name,
+                                    uuid=profile.uuid))
+        print(f"账户已添加：{account.label()}（id={account.id}）")
+        return 0
+    if args.action == "add-authlib":
+        from . import authlib
+        import getpass
+        client = authlib.YggdrasilClient(args.server)
+        print(client.fetch_metadata().summary())
+        password = getpass.getpass("外置登录密码（不保存）：")
+        session = client.authenticate(args.username, password)
+        profile = session.to_auth_profile(role=args.role)
+        account = store.add(Account(
+            kind="authlib", display_name=profile.name, uuid=profile.uuid,
+            username=args.username, server_url=client.server_url))
+        import json as _json
+        saved = store.tokens.save_refresh_token(_json.dumps({
+            "access_token": session.access_token,
+            "client_token": session.client_token}), key=account.token_key)
+        print(f"账户已添加：{account.label()}（id={account.id}）")
+        if not saved:
+            print("提示：未安装 keyring，登录 token 不会保存，"
+                  "下次启动需重新输入密码。")
+        return 0
+    if args.action == "use":
+        account = store.set_active(args.key)
+        print(f"当前账户：{account.label()}")
+        return 0
+    if args.action == "remove":
+        account = store.remove(args.key)
+        if account is None:
+            print(f"账户不存在：{args.key}")
+            return 1
+        print(f"账户已删除（keyring token 一并清除）：{account.label()}")
+        return 0
+    return 1
+
+
+def _skin_client(cfg):
+    """登录当前 Microsoft 账户（或默认流程）拿 token 建 SkinClient。"""
+    from .accounts import AccountStore, SkinClient
+    account = AccountStore().active()
+    if account is not None and account.kind == "authlib":
+        raise AuthError("当前账户是外置登录，皮肤/披风请到其服务器"
+                        "网站修改；或先 account use 切到 Microsoft 账户。")
+    if account is not None:
+        profile, _ = _login_account(cfg, account)
+    else:
+        profile = _login(cfg)
+    return SkinClient(profile.access_token), profile
+
+
+def _print_skin_profile(info: dict) -> None:
+    print(f"角色：{info['name']}（{info['id']}）")
+    skin = info.get("active_skin")
+    print(f"当前皮肤：{skin['variant']} {skin['url']}" if skin
+          else "当前皮肤：默认")
+    cape = info.get("active_cape")
+    print(f"当前披风：{cape['alias'] or cape['id']}" if cape
+          else "当前披风：无（已隐藏/未装备）")
+    if info["capes"]:
+        print("可用披风：")
+        for item in info["capes"]:
+            mark = "（当前）" if item["state"] == "ACTIVE" else ""
+            print(f"  {item['id']}\t{item['alias']}{mark}")
+
+
+def cmd_skin(args) -> int:
+    cfg = _config(args)
+    client, _profile = _skin_client(cfg)
+    if args.action == "show":
+        info = client.get_profile()
+        _print_skin_profile(info)
+        if args.preview:
+            skin = info.get("active_skin")
+            if not skin or not skin["url"]:
+                print("无自定义皮肤，无预览图可下载。")
+                return 1
+            data = client.download_preview(skin["url"])
+            dest = Path(args.preview)
+            dest.write_bytes(data)
+            print(f"皮肤预览图已保存：{dest}（{len(data)} 字节）")
+        return 0
+    if args.action == "upload":
+        _print_skin_profile(client.upload_skin_file(args.file, args.variant))
+        print("皮肤已更换。")
+        return 0
+    if args.action == "url":
+        _print_skin_profile(client.set_skin_url(args.url, args.variant))
+        print("皮肤已更换。")
+        return 0
+    if args.action == "reset":
+        _print_skin_profile(client.reset_skin())
+        print("皮肤已重置为默认。")
+        return 0
+    if args.action == "cape":
+        _print_skin_profile(client.set_cape(args.cape_id))
+        print("披风已切换。")
+        return 0
+    if args.action == "hide-cape":
+        _print_skin_profile(client.hide_cape())
+        print("披风已隐藏。")
+        return 0
+    return 1
+
+
+def cmd_authlib(args) -> int:
+    from . import authlib
+    cfg = _config(args)
+    if args.action == "metadata":
+        meta = authlib.YggdrasilClient(args.server).fetch_metadata()
+        print(meta.summary())
+        if meta.skin_domains:
+            print("皮肤域名白名单：" + "、".join(meta.skin_domains))
+        return 0
+    if args.action == "download":
+        artifact = authlib.fetch_latest_artifact()
+        print(f"authlib-injector 最新版 {artifact['version']}"
+              f"（sha256 {artifact['sha256'][:16]}…）")
+        jar = authlib.download_authlib_injector(
+            cfg.game_path, artifact=artifact, progress=_byte_progress)
+        print(f"\n已就绪：{jar}")
+        return 0
+    if args.action == "login":
+        # 仅验证登录并列角色，不保存密码；token 存 keyring 需 add-authlib
+        import getpass
+        client = authlib.YggdrasilClient(args.server)
+        print(client.fetch_metadata().summary())
+        password = getpass.getpass("外置登录密码（不保存）：")
+        session = client.authenticate(args.username, password)
+        print("登录成功，角色："
+              + "、".join(p["name"] for p in session.profiles))
+        print("保存为账户：python -m mc_launcher account add-authlib "
+              f"{args.server} {args.username}")
+        return 0
+    if args.action == "validate":
+        from .accounts import AccountStore
+        store = AccountStore()
+        account = store.get(args.key) if args.key else store.active()
+        if account is None or account.kind != "authlib":
+            print("请指定外置登录账户（account list 查看）。")
+            return 1
+        saved = store.tokens.load_refresh_token(key=account.token_key)
+        if not saved:
+            print("keyring 里没有该账户 token（未安装 keyring 或已清除），"
+                  "启动时会重新密码登录。")
+            return 1
+        import json as _json
+        data = _json.loads(saved)
+        ok = authlib.YggdrasilClient(account.server_url).validate(
+            data["access_token"], data.get("client_token", ""))
+        print(f"{account.label()} token {'有效' if ok else '已失效，启动时将刷新/重新登录'}")
+        return 0 if ok else 1
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spruce-launcher",
                                      description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
@@ -838,6 +1107,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--install", action="store_true", help="未安装时先自动安装")
     p.add_argument("--server", help="启动后直连服务器（收藏名或 host[:port]）")
     p.add_argument("--instance", help="按实例启动（隔离实例用独立 gameDir）")
+    p.add_argument("--account", help="账户档案 id/角色名（Microsoft/外置登录）")
+    p.add_argument("--role", help="外置登录多角色时选择角色名")
     p.set_defaults(func=cmd_launch)
 
     p = sub.add_parser("java", parents=[common], help="检测 Java")
@@ -1114,6 +1385,60 @@ def build_parser() -> argparse.ArgumentParser:
     dp2.add_argument("--sha1")
     dp2.add_argument("--sha512")
     p.set_defaults(func=cmd_download)
+
+    # --- 多账户 / 皮肤 / 外置登录 ---
+    p = sub.add_parser("account", parents=[common], help="多账户档案切换")
+    asub = p.add_subparsers(dest="action", required=True)
+    asub.add_parser("list", parents=[common], help="列出账户档案")
+    asub.add_parser("add-microsoft", parents=[common],
+                    help="设备码登录添加 Microsoft 正版账户")
+    ap = asub.add_parser("add-authlib", parents=[common],
+                         help="添加外置登录账户（Yggdrasil 服务器）")
+    ap.add_argument("server", help="Yggdrasil API 根地址（https）")
+    ap.add_argument("username", help="登录用户名/邮箱")
+    ap.add_argument("--role", help="多角色时选择角色名")
+    ap = asub.add_parser("use", parents=[common], help="切换当前账户")
+    ap.add_argument("key", help="账户 id/角色名/uuid")
+    ap = asub.add_parser("remove", parents=[common],
+                         help="删除账户（同时清除 keyring token）")
+    ap.add_argument("key")
+    p.set_defaults(func=cmd_account)
+
+    p = sub.add_parser("skin", parents=[common],
+                       help="皮肤/披风查看与更换（需 Microsoft 正版登录）")
+    ksub = p.add_subparsers(dest="action", required=True)
+    kp = ksub.add_parser("show", parents=[common], help="查看皮肤/披风")
+    kp.add_argument("--preview", help="把当前皮肤预览图保存到该 PNG 路径")
+    kp = ksub.add_parser("upload", parents=[common], help="上传皮肤 PNG 文件")
+    kp.add_argument("file")
+    kp.add_argument("--variant", default="classic",
+                    choices=["classic", "slim"])
+    kp = ksub.add_parser("url", parents=[common], help="用图片 URL 换皮肤")
+    kp.add_argument("url")
+    kp.add_argument("--variant", default="classic",
+                    choices=["classic", "slim"])
+    ksub.add_parser("reset", parents=[common], help="重置默认皮肤")
+    kp = ksub.add_parser("cape", parents=[common], help="切换披风")
+    kp.add_argument("cape_id")
+    ksub.add_parser("hide-cape", parents=[common], help="隐藏披风")
+    p.set_defaults(func=cmd_skin)
+
+    p = sub.add_parser("authlib", parents=[common],
+                       help="authlib-injector 外置登录工具")
+    bsub2 = p.add_subparsers(dest="action", required=True)
+    bp2 = bsub2.add_parser("metadata", parents=[common],
+                           help="获取服务器元数据")
+    bp2.add_argument("server")
+    bp2 = bsub2.add_parser("login", parents=[common],
+                           help="验证外置登录并列角色（不保存密码）")
+    bp2.add_argument("server")
+    bp2.add_argument("username")
+    bp2 = bsub2.add_parser("validate", parents=[common],
+                           help="校验已保存账户 token 是否有效")
+    bp2.add_argument("key", nargs="?", help="账户 id/角色名（默认当前账户）")
+    bsub2.add_parser("download", parents=[common],
+                     help="下载 authlib-injector jar（sha256 校验）")
+    p.set_defaults(func=cmd_authlib)
 
     # --- 文件补全与修复 ---
     p = sub.add_parser("repair", parents=[common],

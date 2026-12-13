@@ -215,6 +215,7 @@ class LauncherApp:
         self._build_datapacks_tab(notebook)
         self._build_modpack_tab(notebook)
         self._build_download_tab(notebook)
+        self._build_account_tab(notebook)
 
     # ---------- 小工具 ----------
     def log(self, message: str) -> None:
@@ -406,9 +407,6 @@ class LauncherApp:
         if not version:
             self.log("请先选择版本。")
             return
-        if self.profile is None:
-            self.log("请先登录 Microsoft 正版账号再启动。")
-            return
         profile = self.profile
 
         def work() -> None:
@@ -427,6 +425,28 @@ class LauncherApp:
                 return
             if required and (java.major or 0) < required:
                 self.log(f"警告：该版本需要 Java {required}+，当前为 {java.version}。")
+            # 账户：已登录用当前 profile；否则按当前账户档案登录
+            extra_jvm: list = []
+            launch_profile = profile
+            if launch_profile is None:
+                from .accounts import AccountStore
+                account = AccountStore().active()
+                if account is None:
+                    self.log("请先登录 Microsoft 正版账号，"
+                             "或在账户页添加账户再启动。")
+                    return
+                from .cli import _login_account
+                launch_profile, extra_jvm = _login_account(cfg, account)
+                self.events.put(("login", launch_profile))
+            elif launch_profile.user_type == "mojang":
+                # 已外置登录：仍需 -javaagent 注入
+                from . import authlib
+                from .accounts import AccountStore
+                account = AccountStore().active()
+                if account is not None and account.kind == "authlib":
+                    jar = authlib.download_authlib_injector(cfg.game_path)
+                    extra_jvm = [authlib.javaagent_arg(
+                        jar, account.server_url)]
             game_directory = None
             try:
                 from . import isolation
@@ -441,8 +461,8 @@ class LauncherApp:
             except Exception as exc:
                 self.log(f"隔离检查失败（按共享目录启动）：{exc}")
             command = build_launch_command(
-                version_json, cfg, profile, java.path, server=server,
-                game_directory=game_directory)
+                version_json, cfg, launch_profile, java.path, server=server,
+                game_directory=game_directory, extra_jvm_args=extra_jvm)
             self.log(f"正在启动 Minecraft {version}（Java {java.version}）…")
             code = launch_game(command, game_directory or cfg.game_path,
                                on_line=self.log)
@@ -1713,6 +1733,280 @@ class LauncherApp:
             if dry_run and report.needs_repair:
                 self.log("dry-run 未下载；取消勾选后点按钮即可自动修复。")
         self._run_async(work)
+
+    # ---------- v0.10：账户 / 皮肤 / 外置登录页签 ----------
+    def _build_account_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text="账户")
+        ttk.Label(tab, text="多账户档案（token 只存系统 keyring，"
+                            "无 keyring 不持久化；密码不保存）",
+                  style="Muted.TLabel").pack(anchor="w", pady=(8, 6))
+        self.account_list = tk.Listbox(tab, height=6, bg="#14171c", fg=FG,
+                                       borderwidth=0, highlightthickness=0)
+        self.account_list.pack(fill="x")
+        self._accounts: list = []
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(6, 10))
+        for text, cmd in (("切换到选中账户", self.use_account),
+                          ("删除选中", self.delete_account),
+                          ("添加 Microsoft 账户", self.add_microsoft_account),
+                          ("刷新", self.refresh_accounts)):
+            ttk.Button(row, text=text, command=cmd).pack(side="left",
+                                                         padx=(0, 8))
+        ttk.Label(tab, text="外置登录（authlib-injector / Yggdrasil，"
+                            "服务器地址自填，仅合法服务器）").pack(anchor="w")
+        form = ttk.Frame(tab)
+        form.pack(fill="x", pady=(4, 10))
+        ttk.Label(form, text="服务器").grid(row=0, column=0, sticky="w")
+        self.authlib_server_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.authlib_server_var,
+                  width=52).grid(row=0, column=1, sticky="w", padx=(6, 0))
+        ttk.Label(form, text="用户名").grid(row=1, column=0, sticky="w")
+        self.authlib_user_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.authlib_user_var,
+                  width=32).grid(row=1, column=1, sticky="w", padx=(6, 0))
+        ttk.Label(form, text="密码").grid(row=2, column=0, sticky="w")
+        self.authlib_pass_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.authlib_pass_var, width=32,
+                  show="*").grid(row=2, column=1, sticky="w", padx=(6, 0))
+        ttk.Button(form, text="添加外置登录账户",
+                   command=self.add_authlib_account).grid(
+                       row=3, column=1, sticky="w", padx=(6, 0), pady=(6, 0))
+        ttk.Label(tab, text="皮肤 / 披风（需 Microsoft 正版登录；"
+                            "外置账户请到其服务器网站修改）").pack(anchor="w")
+        skin_row = ttk.Frame(tab)
+        skin_row.pack(fill="x", pady=(4, 6))
+        self.skin_preview_label = ttk.Label(skin_row, text="（无预览）",
+                                            style="Muted.TLabel")
+        self.skin_preview_label.pack(side="left", padx=(0, 12))
+        self._skin_image = None
+        btns = ttk.Frame(skin_row)
+        btns.pack(side="left", fill="x", expand=True)
+        for text, cmd in (("查看皮肤/披风+预览", self.show_skin_async),
+                          ("上传皮肤文件…", self.upload_skin_async),
+                          ("重置默认皮肤", self.reset_skin_async),
+                          ("隐藏披风", self.hide_cape_async)):
+            ttk.Button(btns, text=text, command=cmd).pack(
+                side="left", padx=(0, 8))
+        url_row = ttk.Frame(tab)
+        url_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(url_row, text="皮肤 URL").pack(side="left")
+        self.skin_url_var = tk.StringVar()
+        ttk.Entry(url_row, textvariable=self.skin_url_var).pack(
+            side="left", fill="x", expand=True, padx=(6, 6))
+        self.skin_variant_var = tk.StringVar(value="classic")
+        ttk.Combobox(url_row, textvariable=self.skin_variant_var, width=10,
+                     state="readonly",
+                     values=["classic", "slim"]).pack(side="left")
+        ttk.Button(url_row, text="用 URL 换皮肤",
+                   command=self.skin_url_async).pack(side="left", padx=(6, 0))
+        cape_row = ttk.Frame(tab)
+        cape_row.pack(fill="x")
+        ttk.Label(cape_row, text="披风").pack(side="left")
+        self.cape_var = tk.StringVar()
+        self.cape_box = ttk.Combobox(cape_row, textvariable=self.cape_var,
+                                     width=44, state="readonly")
+        self.cape_box.pack(side="left", padx=(6, 6))
+        self._capes: list = []
+        ttk.Button(cape_row, text="切换披风",
+                   command=self.set_cape_async).pack(side="left")
+        self.refresh_accounts()
+
+    def refresh_accounts(self) -> None:
+        from .accounts import AccountStore
+        store = AccountStore()
+        active = store.active()
+        self._accounts = store.list()
+        self.account_list.delete(0, "end")
+        for account in self._accounts:
+            mark = "（当前）" if active and active.id == account.id else ""
+            self.account_list.insert("end", f"{account.label()}{mark}")
+
+    def _selected_account(self):
+        sel = self.account_list.curselection()
+        return self._accounts[sel[0]] if sel else None
+
+    def use_account(self) -> None:
+        account = self._selected_account()
+        if account is None:
+            self.log("请先选择一个账户。")
+            return
+        from .accounts import AccountStore
+        AccountStore().set_active(account.id)
+        self.log(f"当前账户：{account.label()}（启动时按此账户登录）")
+        self.refresh_accounts()
+
+    def delete_account(self) -> None:
+        account = self._selected_account()
+        if account is None:
+            self.log("请先选择一个账户。")
+            return
+        from .accounts import AccountStore
+        AccountStore().remove(account.id)
+        self.log(f"账户已删除（keyring token 一并清除）：{account.label()}")
+        self.refresh_accounts()
+
+    def add_microsoft_account(self) -> None:
+        cfg = self._collect_config()
+        if not cfg.effective_client_id():
+            self.log("未配置 Azure Client ID，无法登录 Microsoft 账户。")
+            return
+
+        def work() -> None:
+            from .accounts import Account, AccountStore
+            auth = MicrosoftAuth(cfg.effective_client_id())
+
+            def show_code(dc) -> None:
+                self.log(f"请在浏览器打开 {dc.verification_uri}，"
+                         f"输入代码：{dc.user_code}（等待登录…）")
+                try:
+                    webbrowser.open(dc.verification_uri)
+                except Exception:
+                    pass
+            profile = auth.login_with_device_code(show_code)
+            account = AccountStore().add(Account(
+                kind="microsoft", display_name=profile.name,
+                uuid=profile.uuid))
+            self.events.put(("login", profile))
+            self.log(f"Microsoft 账户已添加：{account.label()}")
+            self.events.put(("call", self.refresh_accounts))
+        self._run_async(work)
+
+    def add_authlib_account(self) -> None:
+        server = self.authlib_server_var.get().strip()
+        username = self.authlib_user_var.get().strip()
+        password = self.authlib_pass_var.get()
+        self.authlib_pass_var.set("")  # 密码用完即清，不留在界面/内存变量
+        if not server or not username or not password:
+            self.log("请填写外置登录服务器、用户名和密码。")
+            return
+
+        def work() -> None:
+            import json as _json
+            from . import authlib
+            from .accounts import Account, AccountStore
+            client = authlib.YggdrasilClient(server)
+            self.log(client.fetch_metadata().summary())
+            session = client.authenticate(username, password)
+            profile = session.to_auth_profile()
+            store = AccountStore()
+            account = store.add(Account(
+                kind="authlib", display_name=profile.name,
+                uuid=profile.uuid, username=username,
+                server_url=client.server_url))
+            saved = store.tokens.save_refresh_token(_json.dumps({
+                "access_token": session.access_token,
+                "client_token": session.client_token}),
+                key=account.token_key)
+            self.events.put(("login", profile))
+            self.log(f"外置登录账户已添加：{account.label()}"
+                     + ("" if saved else "（无 keyring，token 不保存）"))
+            self.events.put(("call", self.refresh_accounts))
+        self._run_async(work)
+
+    def _skin_client_or_log(self):
+        if self.profile is None or self.profile.user_type != "msa":
+            self.log("皮肤/披风需要 Microsoft 正版登录："
+                     "请先在启动页登录，或在账户页添加 Microsoft 账户。")
+            return None
+        from .accounts import SkinClient
+        return SkinClient(self.profile.access_token)
+
+    def _show_skin_info(self, info) -> None:
+        skin = info.get("active_skin")
+        cape = info.get("active_cape")
+        self.log(f"角色 {info['name']}：皮肤 "
+                 f"{skin['variant'] if skin else '默认'}，披风 "
+                 f"{(cape['alias'] or cape['id']) if cape else '无'}")
+        self._capes = info.get("capes") or []
+
+        def apply_capes() -> None:
+            self.cape_box.configure(values=[
+                f"{c['alias'] or c['id']}" for c in self._capes])
+            if cape:
+                self.cape_var.set(cape["alias"] or cape["id"])
+        self.events.put(("call", apply_capes))
+
+    def show_skin_async(self) -> None:
+        client = self._skin_client_or_log()
+        if client is None:
+            return
+
+        def work() -> None:
+            info = client.get_profile()
+            self._show_skin_info(info)
+            skin = info.get("active_skin")
+            if skin and skin["url"]:
+                data = client.download_preview(skin["url"])
+
+                def apply_preview() -> None:
+                    import base64
+                    image = self.tk.PhotoImage(
+                        data=base64.b64encode(data).decode())
+                    # 皮肤图 64x64 放大 2 倍便于看
+                    self._skin_image = image.zoom(2, 2)
+                    self.skin_preview_label.configure(
+                        image=self._skin_image, text="")
+                self.events.put(("call", apply_preview))
+        self._run_async(work)
+
+    def upload_skin_async(self) -> None:
+        client = self._skin_client_or_log()
+        if client is None:
+            return
+        from tkinter import filedialog
+        chosen = filedialog.askopenfilename(
+            title="选择皮肤 PNG", filetypes=[("PNG 图片", "*.png")])
+        if not chosen:
+            return
+        variant = self.skin_variant_var.get()
+
+        def work() -> None:
+            info = client.upload_skin_file(chosen, variant)
+            self._show_skin_info(info)
+            self.log("皮肤已更换。")
+        self._run_async(work)
+
+    def skin_url_async(self) -> None:
+        client = self._skin_client_or_log()
+        if client is None:
+            return
+        url = self.skin_url_var.get().strip()
+        variant = self.skin_variant_var.get()
+
+        def work() -> None:
+            info = client.set_skin_url(url, variant)
+            self._show_skin_info(info)
+            self.log("皮肤已更换。")
+        self._run_async(work)
+
+    def reset_skin_async(self) -> None:
+        client = self._skin_client_or_log()
+        if client is None:
+            return
+        self._run_async(lambda: (self._show_skin_info(client.reset_skin()),
+                                 self.log("皮肤已重置为默认。")))
+
+    def hide_cape_async(self) -> None:
+        client = self._skin_client_or_log()
+        if client is None:
+            return
+        self._run_async(lambda: (self._show_skin_info(client.hide_cape()),
+                                 self.log("披风已隐藏。")))
+
+    def set_cape_async(self) -> None:
+        client = self._skin_client_or_log()
+        if client is None:
+            return
+        chosen = self.cape_var.get()
+        cape = next((c for c in self._capes
+                     if chosen in (c["alias"], c["id"])), None)
+        if cape is None:
+            self.log("请先点「查看皮肤/披风+预览」加载披风列表再选择。")
+            return
+        self._run_async(lambda: (self._show_skin_info(
+            client.set_cape(cape["id"])), self.log("披风已切换。")))
 
 
 def main() -> int:

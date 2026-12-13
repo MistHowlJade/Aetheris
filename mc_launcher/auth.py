@@ -87,27 +87,29 @@ class TokenStore:
     def persistent(self) -> bool:
         return self._keyring is not None
 
-    def save_refresh_token(self, token: str) -> bool:
+    # key 用于多账户：每个账户一个 keyring 条目（如 ms:<uuid> /
+    # authlib:<id>）；token 绝不写普通文件/日志。
+    def save_refresh_token(self, token: str, key: str = "refresh_token") -> bool:
         if not self._keyring or not token:
             return False
         try:
-            self._keyring.set_password(KEYRING_SERVICE, "refresh_token", token)
+            self._keyring.set_password(KEYRING_SERVICE, key, token)
             return True
         except Exception:
             return False
 
-    def load_refresh_token(self) -> str | None:
+    def load_refresh_token(self, key: str = "refresh_token") -> str | None:
         if not self._keyring:
             return None
         try:
-            return self._keyring.get_password(KEYRING_SERVICE, "refresh_token")
+            return self._keyring.get_password(KEYRING_SERVICE, key)
         except Exception:
             return None
 
-    def clear(self) -> None:
+    def clear(self, key: str = "refresh_token") -> None:
         if self._keyring:
             try:
-                self._keyring.delete_password(KEYRING_SERVICE, "refresh_token")
+                self._keyring.delete_password(KEYRING_SERVICE, key)
             except Exception:
                 pass
 
@@ -272,19 +274,28 @@ class MicrosoftAuth:
         return self.fetch_profile(mc_token)
 
     def login_with_device_code(
-            self, on_device_code: Callable[[DeviceCode], None]) -> AuthProfile:
+            self, on_device_code: Callable[[DeviceCode], None],
+            token_key: str = "refresh_token") -> AuthProfile:
         dc = self.request_device_code()
         on_device_code(dc)
         token_data = self.poll_device_code(dc)
+        profile = self.profile_from_ms_token(token_data["access_token"])
         if token_data.get("refresh_token"):
-            self.store.save_refresh_token(token_data["refresh_token"])
-        return self.profile_from_ms_token(token_data["access_token"])
+            # 多账户时按 uuid 存，另保留默认 key 兼容旧流程
+            self.store.save_refresh_token(token_data["refresh_token"],
+                                          key=token_key)
+            if token_key == "refresh_token":
+                self.store.save_refresh_token(
+                    token_data["refresh_token"], key=f"ms:{profile.uuid}")
+        return profile
 
-    def login_with_stored_refresh(self) -> AuthProfile | None:
-        refresh = self.store.load_refresh_token()
+    def login_with_stored_refresh(
+            self, token_key: str = "refresh_token") -> AuthProfile | None:
+        refresh = self.store.load_refresh_token(key=token_key)
         if not refresh:
             return None
         token_data = self.refresh_ms_token(refresh)
         if token_data.get("refresh_token"):
-            self.store.save_refresh_token(token_data["refresh_token"])
+            self.store.save_refresh_token(token_data["refresh_token"],
+                                          key=token_key)
         return self.profile_from_ms_token(token_data["access_token"])
