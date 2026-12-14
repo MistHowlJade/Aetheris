@@ -7,6 +7,9 @@ _CLI_COMMANDS = {"list-versions", "install", "launch", "java", "login",
                  "java-download", "instances", "servers", "crash",
                  "screenshots", "options", "datapacks", "modpack",
                  "download", "repair", "account", "skin", "authlib",
+                 "home", "theme", "logs", "cleanup", "downloads",
+                 "world", "jvm", "process", "playtime",
+                 "update", "shortcut", "language", "lan",
                  "-h", "--help"}
 
 

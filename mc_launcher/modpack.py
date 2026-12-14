@@ -586,7 +586,7 @@ def _download_pack_files(files: list[ModpackFile], game_dir: Path,
 
     # 引擎并发：先用第一个下载源，失败的再逐个换备用源重试
     engine = DownloadEngine(
-        workers=workers, source=source,
+        workers=workers, source=source, record_label="整合包文件下载",
         on_progress=(lambda snap: progress(
             snap.done_tasks, total, snap.describe())) if progress else None)
     if on_engine:

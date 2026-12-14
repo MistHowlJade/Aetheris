@@ -28,12 +28,15 @@ class LauncherApp:
         self.tk, self.ttk = tk, ttk
         self.root = root
         self.cfg = LauncherConfig.load()
+        from .i18n import normalize_language, t as _t
+        self._lang = normalize_language(getattr(self.cfg, "language", "zh"))
+        self._t = lambda key, **kw: _t(key, self._lang, **kw)
         self.manifest: Manifest | None = None
         self.profile: AuthProfile | None = None
         self.events: queue.Queue = queue.Queue()
         self.busy = False
 
-        root.title("云杉启动器")
+        root.title(self._t("app_title"))
         root.geometry("920x640")
         root.minsize(760, 520)
         root.configure(bg=BG)
@@ -45,51 +48,63 @@ class LauncherApp:
 
     # ---------- 样式与布局 ----------
     def _styles(self) -> None:
+        from . import experience
+        palette = experience.Theme.from_config(self.cfg).palette()
+        self._palette = palette
+        bg, panel, fg = palette["bg"], palette["panel"], palette["fg"]
         style = self.ttk.Style()
         try:
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure(".", background=BG, foreground=FG, font=("TkDefaultFont", 10))
-        style.configure("Panel.TFrame", background=PANEL)
-        style.configure("TLabel", background=BG, foreground=FG)
-        style.configure("Muted.TLabel", background=BG, foreground=MUTED)
-        style.configure("Title.TLabel", background=BG, foreground=FG,
+        style.configure(".", background=bg, foreground=fg,
+                        font=("TkDefaultFont", 10))
+        style.configure("Panel.TFrame", background=panel)
+        style.configure("TLabel", background=bg, foreground=fg)
+        style.configure("Muted.TLabel", background=bg,
+                        foreground=palette["muted"])
+        style.configure("Title.TLabel", background=bg, foreground=fg,
                         font=("TkDefaultFont", 18, "bold"))
-        style.configure("TEntry", fieldbackground="#2e333d", foreground=FG,
-                        insertcolor=FG, borderwidth=0)
-        style.configure("TCombobox", fieldbackground="#2e333d", foreground=FG,
-                        arrowcolor=FG, borderwidth=0)
-        style.configure("TCheckbutton", background=BG, foreground=FG)
-        style.configure("TButton", background="#2e333d", foreground=FG,
-                        borderwidth=0, padding=(10, 6))
-        style.map("TButton", background=[("active", "#3a404c"),
-                                         ("disabled", "#262a31")])
-        style.configure("Accent.TButton", background=ACCENT, foreground="white",
+        style.configure("TEntry", fieldbackground=palette["field"],
+                        foreground=fg, insertcolor=fg, borderwidth=0)
+        style.configure("TCombobox", fieldbackground=palette["field"],
+                        foreground=fg, arrowcolor=fg, borderwidth=0)
+        style.configure("TCheckbutton", background=bg, foreground=fg)
+        style.configure("TButton", background=palette["button"],
+                        foreground=fg, borderwidth=0, padding=(10, 6))
+        style.map("TButton", background=[("active",
+                                           palette["button_active"]),
+                                         ("disabled", palette["field"])])
+        style.configure("Accent.TButton", background=palette["accent"],
+                        foreground="white",
                         font=("TkDefaultFont", 12, "bold"), padding=(18, 10))
-        style.map("Accent.TButton", background=[("active", ACCENT_DARK),
-                                                ("disabled", "#2e4a30")])
-        style.configure("Horizontal.TProgressbar", background=ACCENT,
-                        troughcolor="#2e333d", borderwidth=0)
-        style.configure("Horizontal.TScale", background=BG, troughcolor="#2e333d")
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background="#2e333d", foreground=FG,
-                        padding=(14, 6))
-        style.map("TNotebook.Tab", background=[("selected", PANEL)])
+        style.map("Accent.TButton",
+                  background=[("active", palette["accent_dark"]),
+                              ("disabled", palette["field"])])
+        style.configure("Horizontal.TProgressbar",
+                        background=palette["accent"],
+                        troughcolor=palette["field"], borderwidth=0)
+        style.configure("Horizontal.TScale", background=bg,
+                        troughcolor=palette["field"])
+        style.configure("TNotebook", background=bg, borderwidth=0)
+        style.configure("TNotebook.Tab", background=palette["button"],
+                        foreground=fg, padding=(14, 6))
+        style.map("TNotebook.Tab", background=[("selected", panel)])
 
     def _build(self) -> None:
         tk, ttk = self.tk, self.ttk
         root = self.root
         header = ttk.Frame(root)
         header.pack(fill="x", padx=16, pady=(14, 4))
-        ttk.Label(header, text="⛏  云杉启动器", style="Title.TLabel").pack(side="left")
-        self.login_status = ttk.Label(header, text="未登录", style="Muted.TLabel")
+        ttk.Label(header, text="⛏  " + self._t("app_title"), style="Title.TLabel").pack(side="left")
+        self.login_status = ttk.Label(header, text=self._t("not_logged_in"), style="Muted.TLabel")
         self.login_status.pack(side="right")
 
         notebook = ttk.Notebook(root)
         notebook.pack(fill="both", expand=True, padx=16, pady=8)
+        self._build_home_tab(notebook)
         tab_launch = ttk.Frame(notebook)
-        notebook.add(tab_launch, text="启动")
+        notebook.add(tab_launch, text=self._t("tab_launch"))
         body = ttk.Frame(tab_launch)
         body.pack(fill="both", expand=True, pady=8)
         left = ttk.Frame(body)
@@ -98,15 +113,15 @@ class LauncherApp:
         right.pack(side="left", fill="both", expand=True)
 
         # 左：版本
-        ttk.Label(left, text="游戏版本").pack(anchor="w")
+        ttk.Label(left, text=self._t("game_version")).pack(anchor="w")
         self.version_var = tk.StringVar(value=self.cfg.selected_version)
         self.version_box = ttk.Combobox(left, textvariable=self.version_var,
                                         width=26, state="readonly")
         self.version_box.pack(anchor="w", pady=(4, 6))
         self.snapshot_var = tk.BooleanVar(value=self.cfg.show_snapshots)
-        ttk.Checkbutton(left, text="显示快照版", variable=self.snapshot_var,
+        ttk.Checkbutton(left, text=self._t("show_snapshots"), variable=self.snapshot_var,
                         command=self._apply_version_filter).pack(anchor="w")
-        ttk.Button(left, text="刷新版本列表",
+        ttk.Button(left, text=self._t("refresh_versions"),
                    command=lambda: self.refresh_versions(force=True)).pack(
                        anchor="w", pady=(6, 14))
         self.java_label = ttk.Label(left, text="Java：检测中…", style="Muted.TLabel",
@@ -118,43 +133,43 @@ class LauncherApp:
         ttk.Combobox(java_row, textvariable=self.java_major_var, width=5,
                      state="readonly",
                      values=["8", "17", "21"]).pack(side="left")
-        ttk.Button(java_row, text="下载 Java",
+        ttk.Button(java_row, text=self._t("download_java"),
                    command=self.download_java_async).pack(side="left",
                                                           padx=(6, 0))
 
         # 左：加载器
-        ttk.Label(left, text="模组加载器").pack(anchor="w")
+        ttk.Label(left, text=self._t("mod_loader")).pack(anchor="w")
         self.loader_var = tk.StringVar(value=self.cfg.loader or "vanilla")
         ttk.Combobox(left, textvariable=self.loader_var, width=26,
                      state="readonly",
                      values=["vanilla", "fabric", "forge",
                              "neoforge", "quilt", "optifine",
                              "liteloader"]).pack(anchor="w", pady=(4, 4))
-        ttk.Label(left, text="加载器版本（留空自动选推荐版）",
+        ttk.Label(left, text=self._t("loader_version_hint"),
                   style="Muted.TLabel").pack(anchor="w")
         self.loader_version_var = tk.StringVar(value=self.cfg.loader_version)
         ttk.Entry(left, textvariable=self.loader_version_var,
                   width=28).pack(anchor="w", pady=(2, 6))
-        ttk.Button(left, text="安装加载器",
+        ttk.Button(left, text=self._t("install_loader"),
                    command=self.install_loader_async).pack(anchor="w",
                                                            pady=(0, 14))
 
         # 左：登录
-        ttk.Label(left, text="Microsoft 正版登录").pack(anchor="w")
+        ttk.Label(left, text=self._t("ms_login")).pack(anchor="w")
         ttk.Label(left, text="Azure Client ID（见 README）",
                   style="Muted.TLabel").pack(anchor="w", pady=(6, 2))
         self.client_id_var = tk.StringVar(value=self.cfg.client_id)
         ttk.Entry(left, textvariable=self.client_id_var, width=28).pack(anchor="w")
-        ttk.Button(left, text="登录 Microsoft 账号",
+        ttk.Button(left, text=self._t("login_ms"),
                    command=self.login_async).pack(anchor="w", pady=(8, 4))
         ttk.Label(left, text="未配置 Client ID 时无法登录；\n本启动器不支持离线/盗版启动。",
                   style="Muted.TLabel", wraplength=210).pack(anchor="w")
 
         # 右：设置
-        ttk.Label(right, text="设置").pack(anchor="w")
+        ttk.Label(right, text=self._t("settings")).pack(anchor="w")
         mem_row = ttk.Frame(right)
         mem_row.pack(fill="x", pady=(6, 2))
-        ttk.Label(mem_row, text="分配内存").pack(side="left")
+        ttk.Label(mem_row, text=self._t("memory")).pack(side="left")
         self.memory_var = tk.IntVar(value=self.cfg.memory_mb)
         self.memory_label = ttk.Label(mem_row, text=f"{self.cfg.memory_mb} MB")
         self.memory_label.pack(side="right")
@@ -162,39 +177,39 @@ class LauncherApp:
                           command=self._on_memory)
         scale.pack(fill="x")
 
-        ttk.Label(right, text="游戏目录").pack(anchor="w", pady=(10, 2))
+        ttk.Label(right, text=self._t("game_dir")).pack(anchor="w", pady=(10, 2))
         dir_row = ttk.Frame(right)
         dir_row.pack(fill="x")
         self.game_dir_var = tk.StringVar(value=self.cfg.game_dir)
         ttk.Entry(dir_row, textvariable=self.game_dir_var).pack(
             side="left", fill="x", expand=True)
-        ttk.Button(dir_row, text="浏览…", command=self._browse_dir).pack(
+        ttk.Button(dir_row, text=self._t("browse"), command=self._browse_dir).pack(
             side="left", padx=(6, 0))
 
-        ttk.Label(right, text="Java 路径（留空自动检测）").pack(anchor="w", pady=(10, 2))
+        ttk.Label(right, text=self._t("java_path")).pack(anchor="w", pady=(10, 2))
         self.java_var = tk.StringVar(value=self.cfg.java_path)
         ttk.Entry(right, textvariable=self.java_var).pack(fill="x")
 
-        ttk.Label(right, text="额外 JVM 参数（可选）").pack(anchor="w", pady=(10, 2))
+        ttk.Label(right, text=self._t("extra_jvm")).pack(anchor="w", pady=(10, 2))
         self.jvm_var = tk.StringVar(value=self.cfg.jvm_args)
         ttk.Entry(right, textvariable=self.jvm_var).pack(fill="x")
 
         btn_row = ttk.Frame(right)
         btn_row.pack(fill="x", pady=(16, 8))
-        self.install_btn = ttk.Button(btn_row, text="下载 / 修复版本",
+        self.install_btn = ttk.Button(btn_row, text=self._t("install_repair"),
                                       command=self.install_async)
         self.install_btn.pack(side="left")
-        self.launch_btn = ttk.Button(btn_row, text="▶  启动游戏",
+        self.launch_btn = ttk.Button(btn_row, text=self._t("launch_game"),
                                      style="Accent.TButton",
                                      command=self.launch_async)
         self.launch_btn.pack(side="right")
 
         self.progress = ttk.Progressbar(right, mode="determinate", maximum=100)
         self.progress.pack(fill="x", pady=(4, 4))
-        self.progress_label = ttk.Label(right, text="就绪", style="Muted.TLabel")
+        self.progress_label = ttk.Label(right, text=self._t("ready"), style="Muted.TLabel")
         self.progress_label.pack(anchor="w")
 
-        ttk.Label(right, text="日志").pack(anchor="w", pady=(10, 2))
+        ttk.Label(right, text=self._t("log")).pack(anchor="w", pady=(10, 2))
         log_frame = ttk.Frame(right)
         log_frame.pack(fill="both", expand=True)
         self.log_text = tk.Text(log_frame, height=10, bg="#14171c", fg="#c9d1d9",
@@ -216,6 +231,11 @@ class LauncherApp:
         self._build_modpack_tab(notebook)
         self._build_download_tab(notebook)
         self._build_account_tab(notebook)
+        self._build_logs_tab(notebook)
+        self._build_performance_tab(notebook)
+        self._build_update_tab(notebook)
+        self._build_lan_tab(notebook)
+        self._apply_theme()
 
     # ---------- 小工具 ----------
     def log(self, message: str) -> None:
@@ -272,6 +292,10 @@ class LauncherApp:
         cfg.show_snapshots = bool(self.snapshot_var.get())
         if hasattr(self, "source_var"):
             cfg.download_source = self.source_var.get().strip() or "official"
+        if hasattr(self, "language_var"):
+            cfg.language = self.language_var.get().strip() or "zh"
+        if hasattr(self, "jvm_preset_var"):
+            cfg.jvm_preset = self.jvm_preset_var.get().strip() or "default"
         if hasattr(self, "threads_var"):
             try:
                 cfg.download_threads = int(self.threads_var.get())
@@ -462,11 +486,56 @@ class LauncherApp:
                 self.log(f"隔离检查失败（按共享目录启动）：{exc}")
             command = build_launch_command(
                 version_json, cfg, launch_profile, java.path, server=server,
-                game_directory=game_directory, extra_jvm_args=extra_jvm)
+                game_directory=game_directory, extra_jvm_args=extra_jvm,
+                java_major=java.major)
+            try:  # 启动前检查只提示不阻断
+                from . import performance as _perf
+                _report = _perf.prelaunch_check(
+                    cfg, version, java_info=java,
+                    account_detail=f"已登录：{launch_profile.name}")
+                for _item in _report.warnings:
+                    self.log(f"启动前检查 {_item.summary()}")
+            except Exception:
+                pass
             self.log(f"正在启动 Minecraft {version}（Java {java.version}）…")
-            code = launch_game(command, game_directory or cfg.game_path,
-                               on_line=self.log)
+            import time as _time
+            started = _time.monotonic()
+            started_epoch = _time.time()
+
+            def _on_start(proc) -> None:
+                self._game_process = proc
+                self.log(f"游戏进程 PID {proc.pid}，可在「性能/进程」"
+                         "页查看运行时间或强制结束。")
+                self.events.put(("call", self.refresh_process_status))
+
+            code = launch_game(
+                command, game_directory or cfg.game_path,
+                on_line=self.log, on_start=_on_start, version=version,
+                instance="", account=launch_profile.name)
             self.log(f"游戏已退出，退出码 {code}。")
+            self.events.put(("call", self.refresh_process_status))
+            if code != 0:  # 崩溃后自动提示分析
+                try:
+                    from . import performance as _perf
+                    hint = _perf.crash_hint(
+                        game_directory or cfg.game_path, code,
+                        since_epoch=started_epoch)
+                    if hint:
+                        self.log(hint)
+                except Exception:
+                    pass
+            try:
+                from . import experience
+                from .instances import InstanceStore
+                active = InstanceStore().active()
+                experience.record_launch(
+                    version,
+                    instance=active.name if active else "",
+                    account=launch_profile.name,
+                    started_monotonic=started, exit_code=code)
+                self.events.put(("call", self.refresh_home))
+            except Exception:
+                pass
         self._run_async(work)
 
     # ---------- v0.2：加载器与 Java 下载 ----------
@@ -599,10 +668,366 @@ class LauncherApp:
     _KIND_LABELS = {"Mod": "mods", "资源包": "resourcepacks",
                     "光影包": "shaderpacks"}
 
+    # ---------- v0.12：首页 / 主题 / 日志清理 ----------
+    def _build_home_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        from . import experience
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text=self._t("tab_home"))
+        self.home_bg_label = ttk.Label(tab)
+        self.home_bg_label.pack(fill="x", pady=(6, 0))
+        self.home_announcement = ttk.Label(
+            tab, text="公告加载中…", style="Muted.TLabel", wraplength=860,
+            justify="left")
+        self.home_announcement.pack(anchor="w", pady=(6, 4))
+        self.home_stats = ttk.Label(tab, text="", wraplength=860)
+        self.home_stats.pack(anchor="w")
+        row = ttk.Frame(tab)
+        row.pack(fill="both", expand=True, pady=(8, 4))
+        left = ttk.Frame(row)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        ttk.Label(left, text="最近游玩").pack(anchor="w")
+        self.home_recent = tk.Listbox(
+            left, height=8, bg="#14171c", fg=FG, borderwidth=0,
+            highlightthickness=0)
+        self.home_recent.pack(fill="both", expand=True, pady=(4, 0))
+        right = ttk.Frame(row)
+        right.pack(side="left", fill="both", expand=True)
+        ttk.Label(right, text=self._t("tab_instances")).pack(anchor="w")
+        self.home_instances = tk.Listbox(
+            right, height=8, bg="#14171c", fg=FG, borderwidth=0,
+            highlightthickness=0)
+        self.home_instances.pack(fill="both", expand=True, pady=(4, 0))
+        self.home_versions = ttk.Label(
+            tab, text="", style="Muted.TLabel", wraplength=860)
+        self.home_versions.pack(anchor="w", pady=(2, 6))
+        theme = experience.Theme.from_config(self.cfg)
+        trow = ttk.Frame(tab)
+        trow.pack(fill="x", pady=(4, 8))
+        ttk.Label(trow, text="主题").pack(side="left")
+        self.theme_mode_var = tk.StringVar(value=theme.mode)
+        ttk.Combobox(trow, textvariable=self.theme_mode_var, width=8,
+                     state="readonly",
+                     values=["dark", "light"]).pack(side="left", padx=(6, 4))
+        ttk.Label(trow, text="强调色").pack(side="left")
+        self.theme_accent_var = tk.StringVar(value=theme.accent)
+        ttk.Combobox(
+            trow, textvariable=self.theme_accent_var, width=14,
+            values=list(experience.ACCENT_PRESETS.values())
+            + list(experience.ACCENT_PRESETS.keys())).pack(
+                side="left", padx=(6, 4))
+        ttk.Label(trow, text="背景图").pack(side="left")
+        self.theme_bg_var = tk.StringVar(value=theme.background_image)
+        ttk.Entry(trow, textvariable=self.theme_bg_var, width=26).pack(
+            side="left", padx=(6, 4))
+        ttk.Button(trow, text=self._t("browse"),
+                   command=self._browse_background).pack(side="left")
+        ttk.Button(trow, text="应用主题",
+                   command=self.apply_theme_from_ui).pack(
+                       side="left", padx=(8, 0))
+        brow = ttk.Frame(tab)
+        brow.pack(fill="x", pady=(0, 8))
+        ttk.Button(brow, text="刷新首页",
+                   command=lambda: self.refresh_home()).pack(side="left")
+        ttk.Button(brow, text="联网获取公告（GitHub Release）",
+                   command=lambda: self.refresh_home(online=True)).pack(
+                       side="left", padx=(8, 0))
+        ttk.Label(brow, text="背景图支持 PNG/GIF；公告优先读游戏目录 "
+                             "NOTICE.md。",
+                  style="Muted.TLabel").pack(side="left", padx=(12, 0))
+        self.refresh_home()
+
+    def refresh_home(self, online: bool = False) -> None:
+        cfg = self._collect_config() if hasattr(self, "version_var") \
+            else self.cfg
+
+        def work() -> None:
+            from . import experience
+            dashboard = experience.build_dashboard(
+                cfg, online_announcement=online)
+            self.events.put(("call", lambda: self._show_dashboard(
+                dashboard)))
+        self._run_async(work)
+
+    def _show_dashboard(self, dashboard) -> None:
+        ann = dashboard.announcement
+        self.home_announcement.configure(
+            text=f"公告（{ann.source}）：{ann.title}"
+                 + (f"\n{ann.body[:400]}" if ann.body else ""))
+        self.home_stats.configure(
+            text=f"启动 {dashboard.stats.get('total_launches', 0)} 次，"
+                 f"累计游玩约 "
+                 f"{dashboard.stats.get('total_play_hours', 0)} 小时"
+                 f"（平均单次 "
+                 f"{dashboard.stats.get('average_minutes', 0)} 分钟）")
+        self.home_recent.delete(0, "end")
+        for record in dashboard.recent:
+            self.home_recent.insert("end", record.summary())
+        if not dashboard.recent:
+            self.home_recent.insert("end", "（暂无启动记录）")
+        self.home_instances.delete(0, "end")
+        for card in dashboard.instances:
+            self.home_instances.insert(
+                "end",
+                f"{card['name']}{'（当前）' if card['active'] else ''}  "
+                f"{card['game_version'] or '?'}  {card['loader']}  "
+                f"Mod {card['mods']} 个"
+                + (f"  游玩 {card.get('play_hours', 0)} 小时"
+                   if card.get("play_seconds") else ""))
+        if not dashboard.instances:
+            self.home_instances.insert("end", "（暂无实例）")
+        self.home_versions.configure(
+            text="已安装版本：" + ("、".join(dashboard.installed_versions)
+                                   or "（无）"))
+        self._apply_background_image()
+
+    def _browse_background(self) -> None:
+        from tkinter import filedialog
+        chosen = filedialog.askopenfilename(
+            title="选择背景图（PNG/GIF）",
+            filetypes=[("图片", "*.png *.gif")])
+        if chosen:
+            self.theme_bg_var.set(chosen)
+
+    def apply_theme_from_ui(self) -> None:
+        from . import experience
+        theme = experience.Theme(
+            mode=self.theme_mode_var.get(),
+            accent=self.theme_accent_var.get(),
+            background_image=self.theme_bg_var.get()).validate()
+        self.theme_accent_var.set(theme.accent)
+        theme.apply_to_config(self.cfg)
+        try:
+            self.cfg.save()
+        except OSError as exc:
+            self.log(f"保存主题失败：{exc}")
+            return
+        self._apply_theme()
+        self.log(f"主题已应用：{theme.mode}，强调色 {theme.accent}"
+                 + (f"，背景图 {theme.background_image}"
+                    if theme.background_image else ""))
+
+    def _apply_theme(self) -> None:
+        """按当前配置主题刷新 ttk 样式 + 原生 Listbox/Text 配色。"""
+        from . import experience
+        palette = experience.Theme.from_config(self.cfg).palette()
+        self._palette = palette
+        self.root.configure(bg=palette["bg"])
+        self._styles()
+        stack = [self.root]
+        while stack:
+            widget = stack.pop()
+            stack.extend(widget.winfo_children())
+            if isinstance(widget, (self.tk.Listbox, self.tk.Text)):
+                try:
+                    widget.configure(bg=palette["log_bg"],
+                                     fg=palette["log_fg"],
+                                     insertbackground=palette["fg"])
+                except Exception:
+                    pass
+        self._apply_background_image()
+
+    def _apply_background_image(self) -> None:
+        if not hasattr(self, "home_bg_label"):
+            return
+        from . import experience
+        path = experience.Theme.from_config(self.cfg).background_path()
+        self._bg_image = None
+        if path is None:
+            self.home_bg_label.configure(image="", text="")
+            return
+        try:
+            image = self.tk.PhotoImage(file=str(path))
+            while image.width() > 880 and image.width() > 1:
+                image = image.subsample(2, 2)
+            self._bg_image = image
+            self.home_bg_label.configure(image=image, text="")
+        except Exception as exc:
+            self.home_bg_label.configure(
+                image="", text=f"背景图无法加载（仅支持 PNG/GIF）：{exc}")
+
+    def _build_logs_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text=self._t("tab_logs"))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        ttk.Button(row, text="刷新日志列表",
+                   command=self.refresh_logs).pack(side="left")
+        ttk.Label(row, text="关键词").pack(side="left", padx=(12, 4))
+        self.log_keyword_var = tk.StringVar()
+        ttk.Entry(row, textvariable=self.log_keyword_var, width=18).pack(
+            side="left")
+        ttk.Label(row, text="级别").pack(side="left", padx=(10, 4))
+        self.log_level_var = tk.StringVar(value="")
+        ttk.Combobox(row, textvariable=self.log_level_var, width=9,
+                     state="readonly",
+                     values=["", "ERROR", "WARN", "INFO"]).pack(side="left")
+        ttk.Button(row, text="查看选中",
+                   command=self.view_log).pack(side="left", padx=(10, 0))
+        ttk.Button(row, text="导出脱敏…",
+                   command=self.export_log_ui).pack(side="left", padx=(6, 0))
+        self.log_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+                                   borderwidth=0, highlightthickness=0)
+        self.log_list.pack(fill="x")
+        self._log_files: list = []
+        frame = ttk.Frame(tab)
+        frame.pack(fill="both", expand=True, pady=(6, 6))
+        self.log_view = tk.Text(frame, height=9, bg="#14171c",
+                                fg="#c9d1d9", borderwidth=0,
+                                font=("TkFixedFont", 9), state="disabled")
+        scrollbar = ttk.Scrollbar(frame, command=self.log_view.yview)
+        self.log_view.configure(yscrollcommand=scrollbar.set)
+        self.log_view.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        crow = ttk.Frame(tab)
+        crow.pack(fill="x", pady=(2, 6))
+        ttk.Label(crow, text="垃圾清理：早于").pack(side="left")
+        self.cleanup_days_var = tk.IntVar(value=30)
+        ttk.Spinbox(crow, textvariable=self.cleanup_days_var, from_=0,
+                    to=3650, width=6).pack(side="left", padx=(4, 4))
+        ttk.Label(crow, text="天").pack(side="left")
+        ttk.Button(crow, text="扫描",
+                   command=self.scan_cleanup_ui).pack(
+                       side="left", padx=(10, 0))
+        ttk.Button(crow, text="全选",
+                   command=lambda: self.cleanup_list.select_set(
+                       0, "end")).pack(side="left", padx=(6, 0))
+        ttk.Button(crow, text="清理选中…",
+                   command=self.clean_selected_ui).pack(
+                       side="left", padx=(6, 0))
+        self.cleanup_status = ttk.Label(
+            crow, text="仅旧日志/崩溃报告/.part/缓存，存档不受影响",
+            style="Muted.TLabel")
+        self.cleanup_status.pack(side="left", padx=(12, 0))
+        self.cleanup_list = tk.Listbox(
+            tab, height=6, bg="#14171c", fg=FG, borderwidth=0,
+            highlightthickness=0, selectmode="extended")
+        self.cleanup_list.pack(fill="x", pady=(0, 8))
+        self._cleanup_items: list = []
+        self.refresh_logs()
+
+    def refresh_logs(self) -> None:
+        cfg = self._collect_config() if hasattr(self, "version_var") \
+            else self.cfg
+        from . import experience
+        self._log_files = experience.list_logs(cfg.game_path)
+        self.log_list.delete(0, "end")
+        for entry in self._log_files:
+            self.log_list.insert("end", entry.summary())
+        if not self._log_files:
+            self.log_list.insert("end", "（暂无日志）")
+
+    def _selected_log(self):
+        sel = self.log_list.curselection()
+        return self._log_files[sel[0]] if sel and self._log_files else None
+
+    def view_log(self) -> None:
+        entry = self._selected_log()
+        if entry is None:
+            self.log("请先选择日志文件。")
+            return
+        from . import experience
+        try:
+            lines = experience.read_log(
+                entry.path, tail_lines=500,
+                keyword=self.log_keyword_var.get().strip(),
+                level=self.log_level_var.get())
+        except RuntimeError as exc:
+            self.log(str(exc))
+            return
+        self.log_view.configure(state="normal")
+        self.log_view.delete("1.0", "end")
+        self.log_view.insert("end", "\n".join(lines) or "（无匹配行）")
+        self.log_view.configure(state="disabled")
+
+    def export_log_ui(self) -> None:
+        entry = self._selected_log()
+        if entry is None:
+            self.log("请先选择日志文件。")
+            return
+        from tkinter import filedialog
+        chosen = filedialog.asksaveasfilename(
+            title="导出脱敏日志", defaultextension=".log",
+            initialfile="spruce-log-export.log")
+        if not chosen:
+            return
+        from . import experience
+        info = experience.export_log(
+            entry.path, chosen,
+            keyword=self.log_keyword_var.get().strip(),
+            level=self.log_level_var.get())
+        self.log(f"已导出脱敏日志：{info['path']}（{info['lines']} 行）")
+
+    def scan_cleanup_ui(self) -> None:
+        cfg = self._collect_config()
+        from . import experience
+        scan = experience.scan_cleanup(
+            cfg.game_path, older_than_days=float(
+                self.cleanup_days_var.get()))
+        self._cleanup_items = scan.items
+        self.cleanup_list.delete(0, "end")
+        for item in scan.items:
+            self.cleanup_list.insert("end", item.summary())
+        self.cleanup_status.configure(text=scan.summary().splitlines()[0])
+        self.log(scan.summary())
+
+    def clean_selected_ui(self) -> None:
+        sel = self.cleanup_list.curselection()
+        if not sel:
+            self.log("请先扫描并勾选（多选）要清理的项。")
+            return
+        from tkinter import messagebox
+        items = [self._cleanup_items[i] for i in sel]
+        total = sum(item.size for item in items)
+        from .experience import human_size
+        if not messagebox.askyesno(
+                "确认清理",
+                f"删除选中的 {len(items)} 项（{human_size(total)}）？\n"
+                "仅限旧日志/崩溃报告/.part/缓存，存档与版本文件不受影响。"):
+            return
+        cfg = self._collect_config()
+        from . import experience
+        result = experience.clean_items(
+            [item.path for item in items], cfg.game_path)
+        self.log(f"已清理 {len(result['deleted'])} 项，释放 "
+                 f"{human_size(result['freed_bytes'])}"
+                 + (f"；拒绝 {len(result['refused'])} 项"
+                    if result["refused"] else ""))
+        self.scan_cleanup_ui()
+        self.refresh_logs()
+
+    def refresh_download_tasks(self) -> None:
+        from . import experience
+        batches = experience.DownloadTaskRegistry().batches()
+        self.download_task_list.delete(0, "end")
+        engine = getattr(self, "_engine", None)
+        if engine is not None:
+            try:
+                snapshot = engine.snapshot()
+                self.download_task_list.insert(
+                    "end", f"[进行中] {snapshot.describe()}")
+                for task in engine.tasks()[:50]:
+                    self.download_task_list.insert(
+                        "end", f"    [{task.status}] {task.label}")
+            except Exception:
+                pass
+        for batch in batches:
+            self.download_task_list.insert("end", batch.summary())
+        if not batches and engine is None:
+            self.download_task_list.insert(
+                "end", "（暂无下载任务记录，安装/修复后自动记录）")
+
+    def _clear_download_tasks(self) -> None:
+        from . import experience
+        experience.DownloadTaskRegistry().clear()
+        self.refresh_download_tasks()
+        self.log("下载任务记录已清空。")
+
     def _build_content_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="Mod / 资源包")
+        notebook.add(tab, text=self._t("tab_content"))
         top = ttk.Frame(tab)
         top.pack(fill="x", pady=(8, 6))
         self.content_kind_var = tk.StringVar(value="Mod")
@@ -756,7 +1181,7 @@ class LauncherApp:
     def _build_instances_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="实例")
+        notebook.add(tab, text=self._t("tab_instances"))
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(8, 6))
         ttk.Label(row, text="实例名称").pack(side="left")
@@ -784,6 +1209,20 @@ class LauncherApp:
                      values=["none", "copy", "move"]).pack(side="left", padx=(8, 4))
         ttk.Button(iso_row, text="应用隔离到选中实例",
                    command=self.apply_isolation).pack(side="left")
+        io_row = ttk.Frame(tab)
+        io_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(io_row, text="导入/导出：").pack(side="left")
+        for text, cmd in (
+                ("导入实例（目录）…", self.import_instance_dir),
+                ("导入实例（zip）…", self.import_instance_zip),
+                ("导出选中为 mrpack…", self.export_instance_mrpack),
+                ("导出启动脚本…", self.export_instance_script)):
+            ttk.Button(io_row, text=text, command=cmd).pack(
+                side="left", padx=(6, 0))
+        ttk.Label(tab, text="导入支持 PCL2 / HMCL / Prism / MultiMC / "
+                            "普通 .minecraft；导出 mrpack 为 overrides "
+                            "方式，脚本只含 token 占位符。",
+                  style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
         self.instance_list = tk.Listbox(tab, height=12, bg="#14171c", fg=FG,
                                         borderwidth=0, highlightthickness=0)
         self.instance_list.pack(fill="both", expand=True, pady=(6, 0))
@@ -869,6 +1308,83 @@ class LauncherApp:
             self.events.put(("call", self.refresh_instances))
         self._run_async(work)
 
+    # ---------- v0.11：实例导入/导出 ----------
+    def _import_instance_from(self, path: str) -> None:
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from . import porting
+            candidates = porting.detect_import_source(path) \
+                if not path.lower().endswith(".zip") else None
+            if candidates:
+                for i, candidate in enumerate(candidates):
+                    self.log(f"识别到候选 {i}：{candidate.summary()}")
+                if len(candidates) > 1:
+                    self.log("多个候选时 GUI 默认导入第 0 个；"
+                             "其余请用 CLI instances import --index N。")
+            result = porting.import_instance(
+                path, cfg.game_path, overwrite=False)
+            self.log(result.summary())
+            self.events.put(("call", self.refresh_instances))
+        self._run_async(work)
+
+    def import_instance_dir(self) -> None:
+        from tkinter import filedialog
+        chosen = filedialog.askdirectory(
+            title="选择 PCL2/HMCL/Prism/.minecraft 目录")
+        if chosen:
+            self._import_instance_from(chosen)
+
+    def import_instance_zip(self) -> None:
+        from tkinter import filedialog
+        chosen = filedialog.askopenfilename(
+            title="选择实例 zip", filetypes=[("zip", "*.zip")])
+        if chosen:
+            self._import_instance_from(chosen)
+
+    def export_instance_mrpack(self) -> None:
+        inst = self._selected_instance()
+        if inst is None:
+            self.log("请先选择要导出的实例。")
+            return
+        from tkinter import filedialog
+        chosen = filedialog.asksaveasfilename(
+            title="导出 mrpack", defaultextension=".mrpack",
+            initialfile=f"{inst.name}.mrpack",
+            filetypes=[("Modrinth 整合包", "*.mrpack")])
+        if not chosen:
+            return
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from . import porting
+            info = porting.export_mrpack(inst, cfg.game_path, chosen)
+            self.log(f"已导出 mrpack：{info['path']}"
+                     f"（overrides 文件 {info['files']} 个）")
+            self.log(f"说明：{info['note']}")
+        self._run_async(work)
+
+    def export_instance_script(self) -> None:
+        inst = self._selected_instance()
+        if inst is None:
+            self.log("请先选择要导出的实例。")
+            return
+        from tkinter import filedialog
+        chosen = filedialog.asksaveasfilename(
+            title="导出启动脚本（.bat 或 .sh）",
+            initialfile=f"launch-{inst.name}.bat",
+            filetypes=[("Windows 脚本", "*.bat"), ("Shell 脚本", "*.sh")])
+        if not chosen:
+            return
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from . import porting
+            info = porting.export_launch_script(inst, cfg.game_path, chosen)
+            self.log(f"已导出启动脚本：{info['path']}")
+            self.log(f"说明：{info['note']}")
+        self._run_async(work)
+
     def delete_instance(self) -> None:
         inst = self._selected_instance()
         if inst is None:
@@ -883,7 +1399,7 @@ class LauncherApp:
     def _build_backup_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="存档备份")
+        notebook.add(tab, text=self._t("tab_worlds"))
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(8, 6))
         for text, cmd in (("备份选中世界", self.backup_world_async),
@@ -892,18 +1408,136 @@ class LauncherApp:
                           ("刷新", self.refresh_backup)):
             ttk.Button(row, text=text, command=cmd).pack(side="left",
                                                          padx=(0, 8))
-        ttk.Label(tab, text="世界存档（saves）").pack(anchor="w")
-        self.world_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+        row2 = ttk.Frame(tab)
+        row2.pack(fill="x", pady=(0, 6))
+        for text, cmd in (("世界信息（种子/版本）", self.show_world_info),
+                          ("玩家统计", self.show_world_stats),
+                          ("复制世界", self.copy_world_gui),
+                          ("重命名", self.rename_world_gui),
+                          ("删除世界", self.delete_world_gui)):
+            ttk.Button(row2, text=text, command=cmd).pack(side="left",
+                                                          padx=(0, 8))
+        ttk.Label(tab, text="世界存档（saves，含版本/模式/种子）").pack(
+            anchor="w")
+        self.world_list = tk.Listbox(tab, height=6, bg="#14171c", fg=FG,
                                      borderwidth=0, highlightthickness=0)
         self.world_list.pack(fill="both", expand=True)
+        self.world_list.bind(
+            "<<ListboxSelect>>", lambda _e: self.show_world_info())
+        ttk.Label(tab, text="世界信息 / 玩家统计").pack(anchor="w",
+                                                        pady=(8, 0))
+        self.world_info_text = tk.Text(
+            tab, height=7, bg="#14171c", fg="#c9d1d9",
+            insertbackground=FG, borderwidth=0,
+            font=("TkFixedFont", 9), state="disabled")
+        self.world_info_text.pack(fill="both", expand=True)
         ttk.Label(tab, text="备份（backups，恢复前会自动备份当前世界）").pack(
             anchor="w", pady=(8, 0))
-        self.backup_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+        self.backup_list = tk.Listbox(tab, height=5, bg="#14171c", fg=FG,
                                       borderwidth=0, highlightthickness=0)
         self.backup_list.pack(fill="both", expand=True)
         self._worlds: list = []
         self._backups: list = []
         self.refresh_backup()
+
+    def _selected_world(self) -> str | None:
+        sel = self.world_list.curselection()
+        if not sel:
+            self.log("请先选择一个世界。")
+            return None
+        return self._worlds[sel[0]]["name"]
+
+    def _show_world_text(self, text: str) -> None:
+        self.world_info_text.configure(state="normal")
+        self.world_info_text.delete("1.0", "end")
+        self.world_info_text.insert("end", text)
+        self.world_info_text.configure(state="disabled")
+
+    def show_world_info(self) -> None:
+        sel = self.world_list.curselection()
+        if not sel:
+            return
+        world = self._worlds[sel[0]]["name"]
+        cfg = self._collect_config()
+        try:
+            from . import worlds
+            self._show_world_text(
+                worlds.world_info(cfg.game_path, world).summary())
+        except Exception as exc:
+            self._show_world_text(f"世界「{world}」level.dat 解析失败：{exc}")
+
+    def show_world_stats(self) -> None:
+        world = self._selected_world()
+        if not world:
+            return
+        cfg = self._collect_config()
+        try:
+            from . import worlds
+            self._show_world_text(worlds.format_player_stats(
+                worlds.player_stats(cfg.game_path, world)))
+        except Exception as exc:
+            self._show_world_text(f"玩家统计读取失败：{exc}")
+
+    def copy_world_gui(self) -> None:
+        world = self._selected_world()
+        if not world:
+            return
+        from tkinter import simpledialog
+        new_name = simpledialog.askstring(
+            "复制世界", f"把「{world}」复制为：",
+            initialvalue=f"{world} 副本", parent=self.root)
+        if not new_name:
+            return
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from . import worlds
+            result = worlds.copy_world(cfg.game_path, world, new_name)
+            self.log(f"已复制世界：{result['source']} → {result['world']}")
+            self.events.put(("call", self.refresh_backup))
+        self._run_async(work)
+
+    def rename_world_gui(self) -> None:
+        world = self._selected_world()
+        if not world:
+            return
+        from tkinter import simpledialog
+        new_name = simpledialog.askstring(
+            "重命名世界", f"把「{world}」重命名为：",
+            initialvalue=world, parent=self.root)
+        if not new_name or new_name == world:
+            return
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from . import worlds
+            result = worlds.rename_world(cfg.game_path, world, new_name)
+            self.log(f"已重命名世界：{result['source']} → {result['world']}"
+                     + ("" if result["level_name_updated"]
+                        else "（level.dat 世界名同步失败）"))
+            self.events.put(("call", self.refresh_backup))
+        self._run_async(work)
+
+    def delete_world_gui(self) -> None:
+        world = self._selected_world()
+        if not world:
+            return
+        from tkinter import messagebox
+        if not messagebox.askyesno(
+                "删除世界",
+                f"确定删除世界「{world}」吗？\n"
+                "删除前会自动 zip 备份到 backups/，可从备份恢复。"):
+            return
+        cfg = self._collect_config()
+
+        def work() -> None:
+            from . import worlds
+            result = worlds.delete_world(
+                cfg.game_path, world, confirm=True, backup_first=True)
+            self.log(f"已删除世界 {result['world']}，"
+                     f"备份：{result['backup_path']}")
+            self.events.put(("call", self.refresh_backup))
+        self._run_async(work)
 
     def refresh_backup(self) -> None:
         from .backup import list_backups, list_worlds
@@ -912,8 +1546,17 @@ class LauncherApp:
         self._backups = list_backups(cfg.game_path)
         self.world_list.delete(0, "end")
         for world in self._worlds:
-            self.world_list.insert(
-                "end", f"{world['name']}  ({world['size'] / 1048576:.1f} MB)")
+            line = f"{world['name']}  ({world['size'] / 1048576:.1f} MB)"
+            try:
+                from . import worlds
+                info = worlds.world_info(cfg.game_path, world["name"])
+                line += (f"  {info.version_name or '?'}"
+                         f"  {info.game_type_label}"
+                         + (f"  种子 {info.seed}"
+                            if info.seed is not None else ""))
+            except Exception:
+                line += "  （level.dat 无法解析）"
+            self.world_list.insert("end", line)
         self.backup_list.delete(0, "end")
         for item in self._backups:
             self.backup_list.insert(
@@ -969,7 +1612,7 @@ class LauncherApp:
     def _build_servers_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="服务器")
+        notebook.add(tab, text=self._t("tab_servers"))
         form = ttk.Frame(tab)
         form.pack(fill="x", pady=(8, 6))
         ttk.Label(form, text="名称").pack(side="left")
@@ -1004,7 +1647,7 @@ class LauncherApp:
             self.server_list.insert("end", "（暂无收藏，在上方填写名称和地址添加）")
             return
         for i, entry in enumerate(self._server_entries):
-            line = f"{entry.name}    {entry.address}"
+            line = (f"[{entry.group}] " if getattr(entry, "group", "") else "") + f"{entry.name}    {entry.address}"
             if statuses and i < len(statuses):
                 st = statuses[i]
                 if st.online:
@@ -1074,7 +1717,7 @@ class LauncherApp:
     def _build_crash_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="崩溃分析")
+        notebook.add(tab, text=self._t("tab_crash"))
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(8, 6))
         for text, cmd in (("分析最新崩溃", self.analyze_latest_crash),
@@ -1152,7 +1795,7 @@ class LauncherApp:
     def _build_screenshots_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="截图")
+        notebook.add(tab, text=self._t("tab_screenshots"))
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(8, 6))
         for text, cmd in (("刷新", self.refresh_screenshots),
@@ -1263,7 +1906,7 @@ class LauncherApp:
         tk, ttk = self.tk, self.ttk
         from .options import KNOWN_OPTIONS
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="游戏设置")
+        notebook.add(tab, text=self._t("tab_options"))
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(8, 6))
         for text, cmd in (("重新载入", self.refresh_options),
@@ -1407,7 +2050,7 @@ class LauncherApp:
     def _build_datapacks_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="数据包")
+        notebook.add(tab, text=self._t("tab_datapacks"))
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(8, 6))
         ttk.Label(row, text="世界").pack(side="left")
@@ -1528,7 +2171,7 @@ class LauncherApp:
     def _build_modpack_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="整合包")
+        notebook.add(tab, text=self._t("tab_modpack"))
         ttk.Label(tab, text="一键安装整合包（Modrinth .mrpack / "
                             "CurseForge zip / 普通 .minecraft 结构 zip）",
                   style="Muted.TLabel").pack(anchor="w", pady=(8, 6))
@@ -1638,7 +2281,7 @@ class LauncherApp:
     def _build_download_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="下载")
+        notebook.add(tab, text=self._t("tab_download"))
         ttk.Label(tab, text="下载源与并发（安装版本/整合包/修复共用；"
                             "中断后 .part 自动断点续传）",
                   style="Muted.TLabel").pack(anchor="w", pady=(8, 8))
@@ -1685,7 +2328,22 @@ class LauncherApp:
             tab, text="就绪（进度见启动页进度条与日志）",
             style="Muted.TLabel", wraplength=760)
         self.download_status.pack(anchor="w", pady=(8, 0))
+        trow = ttk.Frame(tab)
+        trow.pack(fill="x", pady=(12, 6))
+        ttk.Label(trow, text="下载任务记录（批次状态）").pack(side="left")
+        ttk.Button(trow, text="刷新",
+                   command=self.refresh_download_tasks).pack(
+                       side="left", padx=(10, 0))
+        ttk.Button(trow, text="清空记录",
+                   command=self._clear_download_tasks).pack(
+                       side="left", padx=(6, 0))
+        self.download_task_list = tk.Listbox(
+            tab, height=9, bg="#14171c", fg=FG, borderwidth=0,
+            highlightthickness=0)
+        self.download_task_list.pack(fill="both", expand=True,
+                                     pady=(0, 8))
         self._engine = None
+        self.refresh_download_tasks()
 
     def _save_download_settings(self) -> None:
         cfg = self._collect_config()
@@ -1738,7 +2396,7 @@ class LauncherApp:
     def _build_account_tab(self, notebook) -> None:
         tk, ttk = self.tk, self.ttk
         tab = ttk.Frame(notebook)
-        notebook.add(tab, text="账户")
+        notebook.add(tab, text=self._t("tab_account"))
         ttk.Label(tab, text="多账户档案（token 只存系统 keyring，"
                             "无 keyring 不持久化；密码不保存）",
                   style="Muted.TLabel").pack(anchor="w", pady=(8, 6))
@@ -1758,7 +2416,7 @@ class LauncherApp:
                             "服务器地址自填，仅合法服务器）").pack(anchor="w")
         form = ttk.Frame(tab)
         form.pack(fill="x", pady=(4, 10))
-        ttk.Label(form, text="服务器").grid(row=0, column=0, sticky="w")
+        ttk.Label(form, text=self._t("tab_servers")).grid(row=0, column=0, sticky="w")
         self.authlib_server_var = tk.StringVar()
         ttk.Entry(form, textvariable=self.authlib_server_var,
                   width=52).grid(row=0, column=1, sticky="w", padx=(6, 0))
@@ -2007,6 +2665,347 @@ class LauncherApp:
             return
         self._run_async(lambda: (self._show_skin_info(
             client.set_cape(cape["id"])), self.log("披风已切换。")))
+
+
+
+    # ---------- v0.14：JVM 性能 / 进程管理 ----------
+    def _build_performance_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        from . import performance
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text=self._t("tab_performance"))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        ttk.Label(row, text="JVM 参数预设").pack(side="left")
+        self.jvm_preset_var = tk.StringVar(
+            value=performance.normalize_preset(
+                getattr(self.cfg, "jvm_preset", "default")))
+        ttk.Combobox(row, textvariable=self.jvm_preset_var, width=16,
+                     state="readonly",
+                     values=list(performance.PRESETS.keys())).pack(
+                         side="left", padx=(8, 8))
+        ttk.Button(row, text="应用预设", command=self.apply_jvm_preset).pack(
+            side="left", padx=(0, 8))
+        ttk.Button(row, text="内存推荐", command=self.show_memory_rec).pack(
+            side="left", padx=(0, 8))
+        ttk.Button(row, text="应用推荐内存",
+                   command=self.apply_memory_rec).pack(side="left")
+        self.perf_label = ttk.Label(tab, text="", style="Muted.TLabel",
+                                    wraplength=860, justify="left")
+        self.perf_label.pack(anchor="w", pady=(0, 6))
+        row2 = ttk.Frame(tab)
+        row2.pack(fill="x", pady=(0, 6))
+        ttk.Button(row2, text="启动前检查",
+                   command=self.run_prelaunch_check).pack(
+                       side="left", padx=(0, 8))
+        ttk.Button(row2, text="刷新进程/时长",
+                   command=self.refresh_process_status).pack(
+                       side="left", padx=(0, 8))
+        ttk.Button(row2, text="强制结束游戏",
+                   command=self.kill_game_gui).pack(side="left")
+        self.process_label = ttk.Label(tab, text="游戏进程：未运行",
+                                       wraplength=860, justify="left")
+        self.process_label.pack(anchor="w", pady=(0, 6))
+        self.perf_text = tk.Text(
+            tab, height=16, bg="#14171c", fg="#c9d1d9",
+            insertbackground=FG, borderwidth=0,
+            font=("TkFixedFont", 9), state="disabled")
+        self.perf_text.pack(fill="both", expand=True)
+        self._game_process = None
+        self._show_perf_text(self._preset_text())
+        self.refresh_process_status()
+
+    def _preset_text(self) -> str:
+        from . import performance
+        cfg = self._collect_config() if hasattr(self, "version_var") \
+            else self.cfg
+        java = find_java(cfg.java_path)
+        summary = performance.preset_summary(
+            self.jvm_preset_var.get(), java.major if java else None,
+            cfg.memory_mb)
+        lines = [f"预设 {summary['preset']}（{summary['label']}）："
+                 f"{summary['description']}",
+                 f"分配内存 {cfg.memory_mb} MB"
+                 + (f"，Java {java.version}" if java else "，未检测到 Java"),
+                 "参数：" + (" ".join(summary["args"]) or "（无额外参数）")]
+        lines += [f"提示：{w}" for w in summary["warnings"]]
+        return "\n".join(lines)
+
+    def _show_perf_text(self, text: str) -> None:
+        if not hasattr(self, "perf_text"):
+            return
+        self.perf_text.configure(state="normal")
+        self.perf_text.delete("1.0", "end")
+        self.perf_text.insert("end", text)
+        self.perf_text.configure(state="disabled")
+
+    def apply_jvm_preset(self) -> None:
+        cfg = self._collect_config()  # 内含 jvm_preset 落盘
+        self._show_perf_text(self._preset_text())
+        self.log(f"JVM 预设已应用：{cfg.jvm_preset}，下次启动生效。")
+
+    def _memory_rec(self) -> dict:
+        from . import performance
+        cfg = self._collect_config()
+        mem = performance.system_memory()
+        return performance.recommend_memory(
+            mem.get("total_mb"), mem.get("available_mb"),
+            performance.count_mods(cfg.game_path))
+
+    def show_memory_rec(self) -> None:
+        rec = self._memory_rec()
+        self.perf_label.configure(
+            text=f"系统内存总 {rec['total_mb'] or '未知'} MB / "
+                 f"可用 {rec['available_mb'] or '未知'} MB，"
+                 f"Mod {rec['mod_count']} 个。{rec['reason']}")
+
+    def apply_memory_rec(self) -> None:
+        rec = self._memory_rec()
+        self.memory_var.set(rec["recommended_mb"])
+        self._on_memory()
+        self._collect_config()
+        self.show_memory_rec()
+        self.log(f"已应用推荐内存 {rec['recommended_mb']} MB。")
+
+    def run_prelaunch_check(self) -> None:
+        cfg = self._collect_config()
+        version = cfg.selected_version
+
+        def work() -> None:
+            from . import performance
+            report = performance.prelaunch_check(cfg, version)
+            self.events.put(("call", lambda: self._show_perf_text(
+                report.summary() + "\n\n" + self._preset_text())))
+        self._run_async(work)
+
+    def refresh_process_status(self) -> None:
+        if not hasattr(self, "process_label"):
+            return
+        from . import performance
+        proc = getattr(self, "_game_process", None)
+        if proc is not None and proc.running:
+            text = f"游戏进程：{proc.summary()}"
+        else:
+            records = performance.ProcessRegistry().records()
+            text = ("游戏进程：" + "；".join(r.summary() for r in records)
+                    if records else "游戏进程：未运行")
+        self.process_label.configure(text=text)
+        self._show_perf_text(
+            performance.format_playtime(performance.playtime_summary())
+            + "\n\n" + self._preset_text())
+
+    def kill_game_gui(self) -> None:
+        proc = getattr(self, "_game_process", None)
+        from . import performance
+        records = performance.ProcessRegistry().records()
+        if (proc is None or not proc.running) and not records:
+            self.log("没有正在运行的游戏进程。")
+            return
+        from tkinter import messagebox
+        target = proc.summary() if proc is not None and proc.running \
+            else records[0].summary()
+        if not messagebox.askyesno(
+                "强制结束游戏",
+                f"确定强制结束游戏进程吗？未保存的进度可能丢失。\n{target}"):
+            return
+
+        def work() -> None:
+            if proc is not None and proc.running:
+                code = proc.terminate(force=True)
+                self.log(f"游戏进程已强制结束（退出码 {code}）。")
+            else:
+                result = performance.ProcessRegistry().kill(
+                    records[0].pid, force=True, confirm=True)
+                self.log(result["detail"])
+            self.events.put(("call", self.refresh_process_status))
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- v0.15 更新 / 快捷方式 / 语言页签 ----------
+    def _build_update_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        from . import __version__
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text=self._t("tab_update"))
+        ttk.Label(tab, text=self._t("current_version",
+                                    version=__version__)).pack(
+            anchor="w", pady=(8, 6))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Button(row, text=self._t("check_update"),
+                   command=self.check_update_async).pack(side="left",
+                                                         padx=(0, 8))
+        ttk.Button(row, text=self._t("open_download"),
+                   command=self.open_update_page).pack(side="left")
+        self.update_text = tk.Text(tab, height=10, bg="#14171c",
+                                   fg="#c9d1d9", borderwidth=0,
+                                   font=("TkFixedFont", 9),
+                                   state="disabled")
+        self.update_text.pack(fill="x", pady=(0, 10))
+        self._update_url = ""
+        form = ttk.Frame(tab)
+        form.pack(fill="x", pady=(0, 6))
+        ttk.Label(form, text="实例（留空=启动器本身）").pack(side="left")
+        self.shortcut_instance_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.shortcut_instance_var,
+                  width=20).pack(side="left", padx=(4, 10))
+        ttk.Label(form, text="服务器（可选）").pack(side="left")
+        self.shortcut_server_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.shortcut_server_var,
+                  width=24).pack(side="left", padx=(4, 10))
+        ttk.Button(form, text=self._t("create_shortcut"),
+                   command=self.create_shortcut_gui).pack(side="left")
+        lang_row = ttk.Frame(tab)
+        lang_row.pack(fill="x", pady=(10, 6))
+        ttk.Label(lang_row, text=self._t("language")).pack(side="left")
+        self.language_var = tk.StringVar(value=self._lang)
+        ttk.Combobox(lang_row, textvariable=self.language_var, width=10,
+                     state="readonly", values=["zh", "en"]).pack(
+            side="left", padx=(8, 8))
+        ttk.Button(lang_row, text=self._t("apply_language"),
+                   command=self.apply_language_gui).pack(side="left")
+        ttk.Label(tab, text=self._t("coverage_note"),
+                  style="Muted.TLabel", wraplength=860,
+                  justify="left").pack(anchor="w", pady=(6, 0))
+
+    def _show_update_text(self, text: str) -> None:
+        self.update_text.configure(state="normal")
+        self.update_text.delete("1.0", "end")
+        self.update_text.insert("end", text)
+        self.update_text.configure(state="disabled")
+
+    def check_update_async(self) -> None:
+        def work() -> None:
+            from . import updater
+            result = updater.check_for_update(force=True)
+            self._update_url = result.download_url()
+            self.events.put(("call", lambda: self._show_update_text(
+                result.summary(self._lang))))
+            self.log(result.summary(self._lang).splitlines()[1]
+                     if result.release else
+                     self._t("update_failed", error=result.error))
+        self._run_async(work)
+
+    def open_update_page(self) -> None:
+        from . import updater
+        webbrowser.open(self._update_url or updater.RELEASES_PAGE)
+
+    def create_shortcut_gui(self) -> None:
+        from . import shortcuts
+        instance = self.shortcut_instance_var.get().strip()
+        server = self.shortcut_server_var.get().strip()
+        name = f"云杉启动器-{instance}" if instance else "云杉启动器"
+        try:
+            result = shortcuts.create_shortcut(
+                name=name, instance=instance, server=server,
+                overwrite=True)
+        except shortcuts.ShortcutError as exc:
+            self.log(f"创建快捷方式失败：{exc}")
+            return
+        self.log(result.summary())
+
+    def apply_language_gui(self) -> None:
+        cfg = self._collect_config()
+        self.log(f"界面语言已设为 {cfg.language}，重启启动器后生效。"
+                 + self._t("coverage_note"))
+
+    # ---------- v0.16 联机页签 ----------
+    def _build_lan_tab(self, notebook) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(notebook)
+        notebook.add(tab, text=self._t("tab_lan"))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 6))
+        ttk.Button(row, text=self._t("lan_discover"),
+                   command=self.discover_lan_async).pack(side="left",
+                                                         padx=(0, 8))
+        ttk.Button(row, text=self._t("lan_join"),
+                   command=self.join_lan_world).pack(side="left",
+                                                     padx=(0, 8))
+        ttk.Button(row, text="P2P 联机说明（未实现）",
+                   command=self.show_p2p_info).pack(side="left")
+        self.lan_list = tk.Listbox(tab, height=8, bg="#14171c", fg=FG,
+                                   borderwidth=0, highlightthickness=0)
+        self.lan_list.pack(fill="x", pady=(0, 10))
+        self._lan_worlds: list = []
+        form = ttk.Frame(tab)
+        form.pack(fill="x", pady=(0, 6))
+        ttk.Label(form, text=self._t("direct_connect")).pack(side="left")
+        self.direct_addr_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.direct_addr_var,
+                  width=34).pack(side="left", padx=(6, 8))
+        ttk.Button(form, text=self._t("ping"),
+                   command=self.direct_connect_async).pack(side="left",
+                                                           padx=(0, 8))
+        ttk.Button(form, text=self._t("join_server"),
+                   command=self.join_direct).pack(side="left")
+        self.lan_text = tk.Text(tab, height=12, bg="#14171c",
+                                fg="#c9d1d9", borderwidth=0,
+                                font=("TkFixedFont", 9), state="disabled")
+        self.lan_text.pack(fill="both", expand=True)
+
+    def _show_lan_text(self, text: str) -> None:
+        self.lan_text.configure(state="normal")
+        self.lan_text.delete("1.0", "end")
+        self.lan_text.insert("end", text)
+        self.lan_text.configure(state="disabled")
+
+    def discover_lan_async(self) -> None:
+        def work() -> None:
+            from . import lan
+            try:
+                worlds = lan.discover_lan_worlds(timeout=4.0)
+            except lan.LanError as exc:
+                self.events.put(("call", lambda: self._show_lan_text(
+                    str(exc))))
+                return
+            def show() -> None:
+                self._lan_worlds = worlds
+                self.lan_list.delete(0, "end")
+                for world in worlds:
+                    self.lan_list.insert("end", world.summary())
+                self._show_lan_text(
+                    "\n".join(w.summary() for w in worlds)
+                    if worlds else self._t("lan_none"))
+            self.events.put(("call", show))
+        self._run_async(work)
+
+    def join_lan_world(self) -> None:
+        sel = self.lan_list.curselection()
+        if not sel or sel[0] >= len(self._lan_worlds):
+            self.log("请先发现并选择一个局域网世界。")
+            return
+        world = self._lan_worlds[sel[0]]
+        self.log(f"准备加入局域网世界 {world.summary()}…")
+        self.launch_async(server=world.address)
+
+    def direct_connect_async(self) -> None:
+        address = self.direct_addr_var.get().strip()
+        if not address:
+            self.log("请先输入服务器地址。")
+            return
+        version = self.version_var.get().strip()
+        def work() -> None:
+            from . import lan
+            try:
+                result = lan.direct_connect(address,
+                                            game_version=version)
+                text = result.summary()
+            except Exception as exc:
+                text = f"直连检测失败：{exc}"
+            self.events.put(("call", lambda: self._show_lan_text(text)))
+        self._run_async(work)
+
+    def join_direct(self) -> None:
+        address = self.direct_addr_var.get().strip()
+        if not address:
+            self.log("请先输入服务器地址。")
+            return
+        self.launch_async(server=address)
+
+    def show_p2p_info(self) -> None:
+        from . import lan
+        self._show_lan_text(lan.P2P_FEASIBILITY)
+
 
 
 def main() -> int:

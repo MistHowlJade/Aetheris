@@ -23,6 +23,29 @@
   python -m mc_launcher account list                # 多账户档案
   python -m mc_launcher skin show                   # 皮肤/披风（需正版登录）
   python -m mc_launcher authlib metadata <服务器>   # 外置登录服务器元数据
+  python -m mc_launcher instances detect <目录>     # 识别 PCL2/HMCL/Prism 实例
+  python -m mc_launcher instances import <目录>     # 导入实例（复制内容目录）
+  python -m mc_launcher instances export-mrpack <实例> <输出.mrpack>
+  python -m mc_launcher instances export-script <实例> <输出.bat|.sh>
+  python -m mc_launcher home [--online]             # 首页仪表盘
+  python -m mc_launcher theme set --mode light --accent "#42a5f5"
+  python -m mc_launcher logs list                   # 日志列表/查看/导出
+  python -m mc_launcher cleanup scan                # 垃圾清理扫描
+  python -m mc_launcher downloads list              # 下载任务记录
+  python -m mc_launcher world info 我的世界          # 世界种子/版本/模式（NBT）
+  python -m mc_launcher world stats 我的世界         # 玩家统计与进度
+  python -m mc_launcher world copy 我的世界 副本      # 复制/重命名/删除存档
+  python -m mc_launcher jvm presets                  # JVM 参数预设
+  python -m mc_launcher jvm set g1gc --auto-memory   # 应用预设+推荐内存
+  python -m mc_launcher jvm check 1.21.4             # 启动前检查清单
+  python -m mc_launcher process list                 # 游戏进程（PID/时长）
+  python -m mc_launcher playtime                     # 游玩时长汇总
+  python -m mc_launcher update check                 # 检查启动器更新
+  python -m mc_launcher shortcut create --instance 我的实例  # 桌面快捷方式
+  python -m mc_launcher language set en              # 界面语言 zh/en
+  python -m mc_launcher lan discover                 # 发现局域网世界
+  python -m mc_launcher lan direct mc.example.com    # 直连助手
+  python -m mc_launcher servers export-dat           # 导出到游戏 servers.dat
 """
 from __future__ import annotations
 
@@ -213,6 +236,21 @@ def cmd_login(args) -> int:
 
 def cmd_launch(args) -> int:
     cfg = _config(args)
+    if not getattr(args, "version", None):
+        # 快捷方式/脚本可只给 --instance 或用已选版本
+        instance_name = getattr(args, "instance", None)
+        if instance_name:
+            from .instances import InstanceStore
+            inst = InstanceStore().get(instance_name)
+            if inst is None:
+                print(f"实例不存在：{instance_name}")
+                return 1
+            args.version = inst.version_id() or inst.game_version
+        args.version = args.version or cfg.selected_version
+        if not args.version:
+            print("请给出游戏版本，或用 --instance 指定实例、"
+                  "或先在 GUI 选择版本。")
+            return 1
     cfg.selected_version = args.version
     version_json = load_installed_version_json(cfg.game_path, args.version)
     # --dry-run 只需 version JSON 即可打印命令，不要求已下载完整游戏
@@ -275,7 +313,7 @@ def cmd_launch(args) -> int:
             from . import authlib
             jar = cfg.game_path / "authlib-injector" / "authlib-injector.jar"
             extra = [authlib.javaagent_arg(jar, account.server_url)]
-        command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory, extra_jvm_args=extra)
+        command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory, extra_jvm_args=extra, java_major=java.major if java else None)
         print(mask_command(command, profile))
         return 0
 
@@ -284,10 +322,43 @@ def cmd_launch(args) -> int:
             cfg, account, role=getattr(args, "role", None))
     else:
         profile, extra_jvm = _login(cfg), []
-    command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory, extra_jvm_args=extra_jvm)
+    command = build_launch_command(version_json, cfg, profile, java_path, server=server, game_directory=game_directory, extra_jvm_args=extra_jvm, java_major=java.major if java else None)
+    # 启动前检查：只提示警告/错误，不阻断（jvm check 看完整清单）
+    try:
+        from . import performance as _perf
+        _report = _perf.prelaunch_check(
+            cfg, args.version, java_info=java,
+            account_detail=f"已登录：{profile.name}")
+        for _item in _report.warnings:
+            print(f"启动前检查 {_item.summary()}")
+    except Exception:
+        pass
     print(f"正在启动 Minecraft {args.version}…（日志："
           f"{cfg.game_path / 'logs' / 'mc-launcher-latest.log'}）")
-    return launch_game(command, game_directory or cfg.game_path, on_line=print)
+    import time as _time
+    started = _time.monotonic()
+    started_epoch = _time.time()
+    code = launch_game(
+        command, game_directory or cfg.game_path, on_line=print,
+        on_start=lambda proc: print(f"游戏进程 PID {proc.pid}，"
+                                    "可用 process list 查看、"
+                                    "process kill 结束。"),
+        version=args.version, instance=instance_name or "",
+        account=profile.name)
+    from . import experience
+    experience.record_launch(
+        args.version, instance=instance_name or "",
+        account=profile.name, started_monotonic=started, exit_code=code)
+    if code != 0:  # 崩溃后自动提示分析
+        try:
+            from . import performance as _perf
+            hint = _perf.crash_hint(game_directory or cfg.game_path,
+                                    code, since_epoch=started_epoch)
+            if hint:
+                print(hint)
+        except Exception:
+            pass
+    return code
 
 
 # ---------- v0.2：加载器 ----------
@@ -547,6 +618,52 @@ def cmd_instances(args) -> int:
         store.remove(args.name)
         print(f"实例已删除：{args.name}")
         return 0
+    if args.action in ("detect", "import", "export-mrpack",
+                       "export-script"):
+        from . import porting
+        cfg = _config(args)
+        if args.action == "detect":
+            candidates = porting.detect_import_source(args.path)
+            if getattr(args, "json", False):
+                import json as _json
+                print(_json.dumps([c.to_dict() for c in candidates],
+                                  ensure_ascii=False, indent=2))
+            else:
+                for i, candidate in enumerate(candidates):
+                    print(f"{i}\t{candidate.summary()}")
+                    for note in candidate.notes:
+                        print(f"\t提示：{note}")
+            return 0
+        if args.action == "import":
+            result = porting.import_instance(
+                args.path, cfg.game_path, store=store,
+                name=args.name, index=args.index,
+                copy_content=not args.no_copy,
+                include_saves=not args.no_saves,
+                overwrite=args.overwrite)
+            print(result.summary())
+            return 0
+        inst = store.get(args.name)
+        if inst is None:
+            print(f"实例不存在：{args.name}")
+            return 1
+        if args.action == "export-mrpack":
+            info = porting.export_mrpack(
+                inst, cfg.game_path, args.output,
+                version_id=args.pack_version or "",
+                include_saves=args.include_saves)
+            print(f"已导出 mrpack：{info['path']}"
+                  f"（overrides 文件 {info['files']} 个，"
+                  f"依赖 {info['dependencies']}）")
+            print(f"说明：{info['note']}")
+            return 0
+        info = porting.export_launch_script(
+            inst, cfg.game_path, args.output,
+            platform=args.platform or "", java_path=args.java or "")
+        print(f"已导出启动脚本：{info['path']}"
+              f"（{info['command_args']} 个参数）")
+        print(f"说明：{info['note']}")
+        return 0
     if args.action in ("isolate", "check"):
         from . import isolation
         cfg = _config(args)
@@ -583,10 +700,12 @@ def cmd_instances(args) -> int:
 
 # ---------- 服务器列表 / 延迟 ----------
 def cmd_servers(args) -> int:
+    import json as _json
     from . import servers as srv
     store = srv.ServerStore()
+    cfg = _config(args)
     if args.action == "list":
-        entries = store.list()
+        entries = store.list(group=getattr(args, "group", None))
         if not entries:
             print("暂无收藏服务器，用 servers add 名称 地址 添加。")
             return 0
@@ -594,20 +713,74 @@ def cmd_servers(args) -> int:
             statuses = srv.ping_many([e.address for e in entries],
                                      timeout=args.timeout)
             for entry, status in zip(entries, statuses):
-                print(f"{entry.name}\t{status.summary()}")
+                group = f"[{entry.group}] " if entry.group else ""
+                print(f"{group}{entry.name}\t{status.summary()}")
                 if status.motd and "\n" in status.motd:
                     print("    " + status.motd.replace("\n", "\n    "))
         else:
             for entry in entries:
-                print(f"{entry.name}\t{entry.address}")
+                group = f"[{entry.group}] " if entry.group else ""
+                print(f"{group}{entry.name}\t{entry.address}")
         return 0
     if args.action == "add":
-        entry = store.add(args.name, args.address, overwrite=args.overwrite)
-        print(f"已收藏：{entry.name}（{entry.address}）")
+        entry = store.add(args.name, args.address,
+                          overwrite=args.overwrite,
+                          group=getattr(args, "group", "") or "")
+        print(f"已收藏：{entry.name}（{entry.address}）"
+              + (f" 分组={entry.group}" if entry.group else ""))
         return 0
     if args.action == "remove":
         entry = store.remove(args.name)
         print(f"已删除收藏：{entry.name}（{entry.address}）")
+        return 0
+    if args.action == "groups":
+        groups = store.groups()
+        if args.json:
+            print(_json.dumps(groups, ensure_ascii=False, indent=2))
+        elif not groups:
+            print("暂无收藏服务器。")
+        else:
+            for item in groups:
+                print(f"{item['group'] or '（未分组）'}\t{item['count']} 个")
+        return 0
+    if args.action == "group":
+        entry = store.set_group(args.name, args.group)
+        print(f"{entry.name} 已归入分组：{entry.group or '（未分组）'}")
+        return 0
+    if args.action == "sort":
+        entries = store.sort(args.key, reverse=args.reverse)
+        for entry in entries:
+            print(f"{entry.name}\t{entry.address}")
+        return 0
+    if args.action == "move":
+        store.move(args.name, args.delta)
+        print(f"已移动：{args.name}")
+        return 0
+    if args.action == "export":
+        path = store.export_json(args.path)
+        print(f"已导出 {len(store.list())} 个收藏到 {path}")
+        return 0
+    if args.action == "import":
+        result = store.import_json(args.path, overwrite=args.overwrite)
+        print(f"导入完成：新增/覆盖 {result['imported']} 个，"
+              f"跳过 {result['skipped']} 个。")
+        return 0
+    if args.action in ("export-dat", "import-dat"):
+        from . import lan
+        path = Path(args.path).expanduser() if args.path \
+            else lan.servers_dat_path(cfg.game_path)
+        if args.action == "export-dat":
+            entries = store.list()
+            lan.write_servers_dat(entries, path,
+                                  backup=not args.no_backup)
+            print(f"已导出 {len(entries)} 个服务器到游戏 {path}"
+                  "（已有文件已自动备份为 servers.dat.bak-*；"
+                  "分组信息游戏不支持，不写入 servers.dat）。")
+        else:
+            result = lan.import_servers_dat(
+                store, path, overwrite=args.overwrite)
+            print(f"从 {path} 导入：新增/覆盖 {result['imported']} 个，"
+                  f"跳过 {result['skipped']} 个。")
         return 0
     if args.action == "ping":
         targets = args.addresses or [e.address for e in store.list()]
@@ -625,7 +798,6 @@ def cmd_servers(args) -> int:
                     print("    " + status.motd.replace("\n", "\n    "))
         return 0 if ok else 1
     return 1
-
 
 
 # ---------- 崩溃日志分析 ----------
@@ -1075,6 +1247,397 @@ def cmd_authlib(args) -> int:
     return 1
 
 
+# ---------- v0.12：首页 / 主题 / 日志 / 清理 / 下载记录 ----------
+def cmd_home(args) -> int:
+    from . import experience
+    cfg = _config(args)
+    dashboard = experience.build_dashboard(
+        cfg, online_announcement=args.online)
+    if args.json:
+        import json as _json
+        print(_json.dumps(dashboard.to_dict(), ensure_ascii=False,
+                          indent=2))
+    else:
+        print(dashboard.summary())
+    return 0
+
+
+def cmd_theme(args) -> int:
+    from . import experience
+    cfg = LauncherConfig.load()
+    theme = experience.Theme.from_config(cfg)
+    if args.action == "show":
+        print(f"主题模式：{theme.mode}（dark 深色 / light 浅色）")
+        print(f"强调色：{theme.accent}")
+        print(f"背景图：{theme.background_image or '（未设置）'}")
+        print("强调色预设：" + "、".join(
+            f"{name} {value}" for name, value
+            in experience.ACCENT_PRESETS.items()))
+        return 0
+    if args.mode:
+        theme.mode = args.mode
+    if args.accent:
+        theme.accent = args.accent
+    if args.background is not None:
+        theme.background_image = "" if args.background in ("", "none") \
+            else args.background
+    theme.apply_to_config(cfg)
+    cfg.save()
+    print(f"主题已保存：{theme.mode}，强调色 {theme.accent}，"
+          f"背景图 {theme.background_image or '（未设置）'}"
+          "（GUI 重启或在首页应用后生效）")
+    return 0
+
+
+def cmd_logs(args) -> int:
+    from . import experience
+    cfg = _config(args)
+    if args.action == "list":
+        logs = experience.list_logs(cfg.game_path)
+        if not logs:
+            print("暂无日志（游戏目录 logs/crash-reports 为空）。")
+        for entry in logs:
+            print(f"{entry.summary()}\t{entry.path}")
+        return 0
+    if args.action == "show":
+        for line in experience.read_log(
+                args.path, tail_lines=args.tail,
+                keyword=args.keyword or "", level=args.level or ""):
+            print(line)
+        return 0
+    info = experience.export_log(
+        args.path, args.output, keyword=args.keyword or "",
+        level=args.level or "")
+    print(f"已导出脱敏日志：{info['path']}（{info['lines']} 行）")
+    return 0
+
+
+def cmd_cleanup(args) -> int:
+    from . import experience
+    cfg = _config(args)
+    scan = experience.scan_cleanup(cfg.game_path,
+                                   older_than_days=args.days)
+    print(scan.summary())
+    for item in scan.items[:args.limit]:
+        print(f"  {item.summary()}")
+    if len(scan.items) > args.limit:
+        print(f"  …另有 {len(scan.items) - args.limit} 项")
+    if args.action == "scan":
+        print("只扫描未删除；确认后用 cleanup clean --yes 删除"
+              "（仅限旧日志/崩溃报告/.part/缓存，存档与版本文件不受影响）。")
+        return 0
+    if not args.yes:
+        print("未加 --yes，不删除任何文件。")
+        return 1
+    result = experience.clean_items(
+        [item.path for item in scan.items], cfg.game_path)
+    print(f"已删除 {len(result['deleted'])} 项，释放 "
+          f"{experience.human_size(result['freed_bytes'])}"
+          + (f"；拒绝 {len(result['refused'])} 项（受保护/越界）"
+             if result["refused"] else ""))
+    return 0
+
+
+def cmd_downloads(args) -> int:
+    from . import experience
+    registry = experience.DownloadTaskRegistry()
+    if args.action == "clear":
+        registry.clear()
+        print("下载任务记录已清空。")
+        return 0
+    batches = registry.batches()
+    if not batches:
+        print("暂无下载任务记录（安装版本/整合包/修复后自动记录）。")
+        return 0
+    for batch in batches[:args.limit]:
+        print(batch.summary())
+        if args.detail:
+            for task in batch.tasks[:50]:
+                mark = {"done": "✓", "skipped": "跳过", "failed": "✗",
+                        "cancelled": "取消"}.get(task["status"],
+                                                 task["status"])
+                print(f"    [{mark}] {task['label']}"
+                      + (f"  {task['error']}" if task["error"] else ""))
+    return 0
+
+
+
+# ---------- v0.13：世界与玩家 ----------
+def cmd_world(args) -> int:
+    import json as _json
+    from . import worlds
+    cfg = _config(args)
+    if args.action == "list":
+        items = worlds.list_worlds(cfg.game_path)
+        if args.json:
+            out = []
+            for item in items:
+                entry = {"name": item["name"],
+                         "size": item["size"],
+                         "modified": item["modified"]}
+                try:
+                    info = worlds.world_info(cfg.game_path, item["name"])
+                    entry.update({"level_name": info.level_name,
+                                  "seed": info.seed,
+                                  "version": info.version_name,
+                                  "game_type": info.game_type_label})
+                except Exception as exc:
+                    entry["error"] = str(exc)
+                out.append(entry)
+            print(_json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        if not items:
+            print("saves 文件夹里没有世界存档。")
+        for item in items:
+            line = f"{item['name']}\t{item['size'] / 1048576:.1f} MB"
+            try:
+                info = worlds.world_info(cfg.game_path, item["name"])
+                line += (f"\t{info.version_name or '?'}"
+                         f"\t{info.game_type_label}"
+                         + (f"\t种子 {info.seed}"
+                            if info.seed is not None else ""))
+            except Exception as exc:
+                line += f"\t（level.dat 解析失败：{exc}）"
+            print(line)
+        return 0
+    if args.action == "info":
+        info = worlds.world_info(cfg.game_path, args.world)
+        print(_json.dumps(info.to_dict(), ensure_ascii=False, indent=2)
+              if args.json else info.summary())
+        return 0
+    if args.action == "stats":
+        stats = worlds.player_stats(cfg.game_path, args.world)
+        print(_json.dumps(stats, ensure_ascii=False, indent=2)
+              if args.json else worlds.format_player_stats(stats))
+        return 0
+    if args.action == "copy":
+        result = worlds.copy_world(cfg.game_path, args.world,
+                                   args.new_name)
+        print(f"已复制世界：{result['source']} → {result['world']}"
+              + ("（level.dat 世界名已同步）"
+                 if result["level_name_updated"] else ""))
+        return 0
+    if args.action == "rename":
+        result = worlds.rename_world(cfg.game_path, args.world,
+                                     args.new_name)
+        print(f"已重命名世界：{result['source']} → {result['world']}"
+              + ("（level.dat 世界名已同步）"
+                 if result["level_name_updated"]
+                 else "（警告：level.dat 世界名同步失败，"
+                      "游戏内可能仍显示旧名）"))
+        return 0
+    if args.action == "delete":
+        result = worlds.delete_world(
+            cfg.game_path, args.world, confirm=args.yes,
+            backup_first=not args.no_backup)
+        print(f"已删除世界：{result['world']}"
+              + (f"（删除前备份：{result['backup_path']}）"
+                 if result["backup_path"] else "（未备份）"))
+        return 0
+    return 1
+
+
+# ---------- v0.14：JVM/性能/进程/时长 ----------
+def cmd_jvm(args) -> int:
+    import json as _json
+    from . import performance
+    cfg = _config(args)
+    java_major = getattr(args, "java_major", None)
+    if java_major is None and args.action in ("show", "set"):
+        java = find_java(cfg.java_path)
+        java_major = java.major if java else None
+    if args.action == "presets":
+        for name, info in performance.PRESETS.items():
+            mark = "（当前）" if cfg.jvm_preset == name else ""
+            print(f"{name}\t{info['label']}{mark}\t{info['description']}")
+        return 0
+    if args.action == "show":
+        summary = performance.preset_summary(
+            cfg.jvm_preset, java_major, cfg.memory_mb)
+        if args.json:
+            print(_json.dumps(summary, ensure_ascii=False, indent=2))
+            return 0
+        print(f"当前 JVM 预设：{summary['preset']}（{summary['label']}）")
+        print(summary["description"])
+        print(f"分配内存：{cfg.memory_mb} MB"
+              + (f"，Java {java_major}" if java_major else ""))
+        print("预设参数：" + (" ".join(summary["args"]) or "（无）"))
+        for warning in summary["warnings"]:
+            print(f"提示：{warning}")
+        return 0
+    if args.action == "set":
+        cfg.jvm_preset = performance.normalize_preset(args.preset)
+        if args.memory_auto:
+            mem = performance.system_memory()
+            rec = performance.recommend_memory(
+                mem.get("total_mb"), mem.get("available_mb"),
+                performance.count_mods(cfg.game_path))
+            cfg.memory_mb = rec["recommended_mb"]
+            print(rec["reason"])
+        cfg.validate()
+        # 只持久化预设与内存，不把 --game-dir 等临时参数写进配置
+        saved = LauncherConfig.load()
+        saved.jvm_preset = cfg.jvm_preset
+        saved.memory_mb = cfg.memory_mb
+        saved.save()
+        summary = performance.preset_summary(
+            cfg.jvm_preset, java_major, cfg.memory_mb)
+        print(f"JVM 预设已保存：{summary['preset']}（{summary['label']}），"
+              f"内存 {cfg.memory_mb} MB，下次启动生效。")
+        for warning in summary["warnings"]:
+            print(f"提示：{warning}")
+        return 0
+    if args.action == "recommend":
+        mem = performance.system_memory()
+        mods = args.mods if args.mods is not None else \
+            performance.count_mods(cfg.game_path)
+        rec = performance.recommend_memory(
+            mem.get("total_mb"), mem.get("available_mb"), mods)
+        if args.json:
+            print(_json.dumps(rec, ensure_ascii=False, indent=2))
+        else:
+            print(f"系统内存：总 {mem.get('total_mb') or '未知'} MB，"
+                  f"可用 {mem.get('available_mb') or '未知'} MB；"
+                  f"Mod {mods} 个；当前分配 {cfg.memory_mb} MB。")
+            print(rec["reason"] + "（jvm set <预设> --auto-memory 应用）")
+        return 0
+    if args.action == "check":
+        report = performance.prelaunch_check(
+            cfg, args.version or cfg.selected_version,
+            include_assets=args.full_assets)
+        print(_json.dumps(report.to_dict(), ensure_ascii=False, indent=2)
+              if args.json else report.summary())
+        return 0 if report.ok else 1
+    return 1
+
+
+def cmd_process(args) -> int:
+    import json as _json
+    from . import performance
+    registry = performance.ProcessRegistry()
+    if args.action == "list":
+        records = registry.records()
+        if args.json:
+            print(_json.dumps([r.to_dict() for r in records],
+                              ensure_ascii=False, indent=2))
+            return 0
+        if not records:
+            print("没有正在运行的游戏进程（本启动器启动的）。")
+        for record in records:
+            print(record.summary())
+        return 0
+    if args.action == "kill":
+        result = registry.kill(args.pid, force=args.force,
+                               confirm=args.yes)
+        print(result["detail"] + f"（PID {result['pid']}）")
+        return 0 if result["killed"] else 1
+    return 1
+
+
+def cmd_playtime(args) -> int:
+    import json as _json
+    from . import performance
+    summary = performance.playtime_summary()
+    print(_json.dumps(summary, ensure_ascii=False, indent=2)
+          if args.json else performance.format_playtime(summary))
+    return 0
+
+
+
+# ---------- v0.15 更新 / 快捷方式 / 语言 ----------
+def cmd_update(args) -> int:
+    import json as _json
+    from . import updater
+    cfg = _config(args)
+    result = updater.check_for_update(force=args.force)
+    if args.json:
+        print(_json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(result.summary(cfg.language))
+    return 0 if result.source != "none" else 1
+
+
+def cmd_shortcut(args) -> int:
+    from . import shortcuts
+    cfg = _config(args)
+    if args.url:
+        result = shortcuts.create_url_shortcut(
+            args.name, args.url, dest_dir=args.dest,
+            overwrite=args.overwrite)
+    else:
+        result = shortcuts.create_shortcut(
+            name=args.name, instance=args.instance or "",
+            server=args.server or "", version=args.version or "",
+            dest_dir=args.dest, overwrite=args.overwrite)
+    from .i18n import t
+    print(t("shortcut_created", cfg.language, path=result.path))
+    if result.note:
+        print(result.note)
+    print("命令：" + " ".join(result.command))
+    return 0
+
+
+def cmd_language(args) -> int:
+    import json as _json
+    from . import i18n
+    cfg = _config(args)
+    if args.action == "set":
+        cfg.language = i18n.normalize_language(args.language)
+        cfg.save()
+        print(f"界面语言已设为 {cfg.language}"
+              f"（{i18n.LANGUAGES[cfg.language]}），GUI 重启后生效。")
+        print(i18n.t("coverage_note", cfg.language))
+        return 0
+    if args.json:
+        print(_json.dumps({"language": cfg.language,
+                           "coverage": i18n.coverage()},
+                          ensure_ascii=False, indent=2))
+    else:
+        print(f"当前语言：{cfg.language}（{i18n.LANGUAGES[cfg.language]}）")
+        print(i18n.t("coverage_note", cfg.language))
+    return 0
+
+
+# ---------- v0.16 联机助手 ----------
+def cmd_lan(args) -> int:
+    import json as _json
+    from . import lan
+    cfg = _config(args)
+    if args.action == "discover":
+        try:
+            worlds = lan.discover_lan_worlds(timeout=args.timeout)
+        except lan.LanError as exc:
+            print(str(exc))
+            return 1
+        if args.json:
+            print(_json.dumps([w.to_dict() for w in worlds],
+                              ensure_ascii=False, indent=2))
+        elif not worlds:
+            from .i18n import t
+            print(t("lan_none", cfg.language))
+        else:
+            for world in worlds:
+                print(world.summary())
+            print("加入：python -m mc_launcher launch <版本> "
+                  "--server <上方地址>（或 GUI 联机页一键加入）")
+        return 0
+    if args.action == "direct":
+        result = lan.direct_connect(
+            args.address, game_version=args.game_version or "",
+            timeout=args.timeout, ping=not args.no_ping)
+        if args.json:
+            print(_json.dumps(result.to_dict(),
+                              ensure_ascii=False, indent=2))
+        else:
+            print(result.summary())
+        return 0
+    if args.action == "p2p":
+        print(lan.P2P_FEASIBILITY)
+        return 0
+    return 1
+
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spruce-launcher",
                                      description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
@@ -1102,7 +1665,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("launch", parents=[common], help="登录并启动游戏")
-    p.add_argument("version")
+    p.add_argument("version", nargs="?",
+                   help="游戏版本（省略则按 --instance/已选版本）")
     p.add_argument("--dry-run", action="store_true", help="只打印启动命令（隐藏 token）")
     p.add_argument("--install", action="store_true", help="未安装时先自动安装")
     p.add_argument("--server", help="启动后直连服务器（收藏名或 host[:port]）")
@@ -1270,6 +1834,32 @@ def build_parser() -> argparse.ArgumentParser:
     ip = isub.add_parser("check", parents=[common],
                          help="检查隔离/gameDir 一致性")
     ip.add_argument("name")
+    ip = isub.add_parser("detect", parents=[common],
+                         help="识别 PCL2/HMCL/Prism/MultiMC/.minecraft 实例")
+    ip.add_argument("path")
+    ip.add_argument("--json", action="store_true")
+    ip = isub.add_parser("import", parents=[common],
+                         help="导入实例（目录或 .zip，复制内容目录）")
+    ip.add_argument("path")
+    ip.add_argument("--name", help="导入后的实例名（默认用源名称）")
+    ip.add_argument("--index", type=int, default=0,
+                    help="多候选时选第几个（先 detect 查看）")
+    ip.add_argument("--no-copy", action="store_true", help="只建实例不复制文件")
+    ip.add_argument("--no-saves", action="store_true", help="不复制存档")
+    ip.add_argument("--overwrite", action="store_true")
+    ip = isub.add_parser("export-mrpack", parents=[common],
+                         help="导出实例为 .mrpack（overrides 方式）")
+    ip.add_argument("name")
+    ip.add_argument("output")
+    ip.add_argument("--pack-version", help="整合包版本号（默认 1.0.0）")
+    ip.add_argument("--include-saves", action="store_true",
+                    help="连存档一起打包（默认不含）")
+    ip = isub.add_parser("export-script", parents=[common],
+                         help="导出启动脚本 .bat/.sh（token 占位符）")
+    ip.add_argument("name")
+    ip.add_argument("output")
+    ip.add_argument("--platform", choices=["bat", "sh"],
+                    help="默认按输出文件后缀")
     p.set_defaults(func=cmd_instances)
 
     # --- 服务器列表 / 延迟 ---
@@ -1279,10 +1869,42 @@ def build_parser() -> argparse.ArgumentParser:
     sp = ssub.add_parser("list", parents=[common], help="列出收藏服务器")
     sp.add_argument("--ping", action="store_true", help="同时检测延迟/在线状态")
     sp.add_argument("--timeout", type=float, default=5.0)
+    sp.add_argument("--group", help="只列某分组（空串=未分组）")
     sp = ssub.add_parser("add", parents=[common], help="收藏服务器")
     sp.add_argument("name")
     sp.add_argument("address", help="host[:port]，未写端口自动查 SRV")
     sp.add_argument("--overwrite", action="store_true")
+    sp.add_argument("--group", default="", help="分组名（v0.16）")
+    sp = ssub.add_parser("groups", parents=[common], help="列出分组")
+    sp.add_argument("--json", action="store_true")
+    sp = ssub.add_parser("group", parents=[common],
+                         help="把收藏归入分组（空串=取消分组）")
+    sp.add_argument("name")
+    sp.add_argument("group")
+    sp = ssub.add_parser("sort", parents=[common],
+                         help="排序收藏并保存")
+    sp.add_argument("key", choices=["name", "address", "group", "added"])
+    sp.add_argument("--reverse", action="store_true")
+    sp = ssub.add_parser("move", parents=[common],
+                         help="手动移动顺序（delta 正数下移）")
+    sp.add_argument("name")
+    sp.add_argument("delta", type=int)
+    for action, help_text in (("export", "导出收藏 JSON"),
+                              ("import", "导入收藏 JSON")):
+        sp = ssub.add_parser(action, parents=[common], help=help_text)
+        sp.add_argument("path")
+        if action == "import":
+            sp.add_argument("--overwrite", action="store_true")
+    for action, help_text in (
+            ("export-dat", "导出到游戏 servers.dat（自动备份）"),
+            ("import-dat", "从游戏 servers.dat 导入收藏")):
+        sp = ssub.add_parser(action, parents=[common], help=help_text)
+        sp.add_argument("path", nargs="?",
+                        help="servers.dat 路径（默认游戏目录下）")
+        if action == "export-dat":
+            sp.add_argument("--no-backup", action="store_true")
+        else:
+            sp.add_argument("--overwrite", action="store_true")
     sp = ssub.add_parser("remove", parents=[common], help="删除收藏")
     sp.add_argument("name", help="收藏名或地址")
     sp = ssub.add_parser("ping", parents=[common],
@@ -1443,13 +2065,187 @@ def build_parser() -> argparse.ArgumentParser:
     # --- 文件补全与修复 ---
     p = sub.add_parser("repair", parents=[common],
                        help="校验并修复版本文件（client/libraries/assets）")
-    p.add_argument("version")
+    p.add_argument("version", nargs="?",
+                   help="游戏版本（省略则按 --instance/已选版本）")
     p.add_argument("--dry-run", action="store_true",
                    help="只报告缺失/损坏，不下载")
     p.add_argument("--skip-assets", action="store_true",
                    help="跳过 assets 检查")
     p.add_argument("--json", action="store_true", help="输出 JSON")
     p.set_defaults(func=cmd_repair)
+
+    # --- v0.12 首页/主题/日志/清理/下载记录 ---
+    p = sub.add_parser("home", parents=[common],
+                       help="首页仪表盘（最近游玩/实例/公告）")
+    p.add_argument("--online", action="store_true",
+                   help="联网获取 GitHub Release 公告摘要")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_home)
+
+    p = sub.add_parser("theme", parents=[common],
+                       help="主题（深色/浅色/强调色/背景图）")
+    tsub = p.add_subparsers(dest="action", required=True)
+    tsub.add_parser("show", parents=[common], help="查看当前主题")
+    tp = tsub.add_parser("set", parents=[common], help="设置主题并保存")
+    tp.add_argument("--mode", choices=["dark", "light"])
+    tp.add_argument("--accent", help="#rrggbb 或预设名（如 天空蓝）")
+    tp.add_argument("--background",
+                    help="背景图路径（PNG/GIF；none 清除）")
+    p.set_defaults(func=cmd_theme)
+
+    p = sub.add_parser("logs", parents=[common],
+                       help="日志查看（列表/过滤/搜索/导出脱敏）")
+    lsub2 = p.add_subparsers(dest="action", required=True)
+    lsub2.add_parser("list", parents=[common], help="列出日志文件")
+    lp2 = lsub2.add_parser("show", parents=[common], help="查看日志")
+    lp2.add_argument("path")
+    lp2.add_argument("--tail", type=int, default=200)
+    lp2.add_argument("--keyword", help="只显示含关键词的行")
+    lp2.add_argument("--level", help="只显示某级别（ERROR/WARN/INFO）")
+    lp2 = lsub2.add_parser("export", parents=[common],
+                           help="导出脱敏日志")
+    lp2.add_argument("path")
+    lp2.add_argument("output")
+    lp2.add_argument("--keyword")
+    lp2.add_argument("--level")
+    p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser("cleanup", parents=[common],
+                       help="垃圾清理（旧日志/崩溃报告/.part/缓存）")
+    csub = p.add_subparsers(dest="action", required=True)
+    for action, help_text in (("scan", "只扫描不删除"),
+                              ("clean", "删除扫描到的可清理项")):
+        cp = csub.add_parser(action, parents=[common], help=help_text)
+        cp.add_argument("--days", type=float, default=30,
+                        help="只清理早于 N 天的文件（默认 30，0=全部）")
+        cp.add_argument("--limit", type=int, default=50)
+        if action == "clean":
+            cp.add_argument("--yes", action="store_true",
+                            help="确认删除（不加不删）")
+    p.set_defaults(func=cmd_cleanup)
+
+    p = sub.add_parser("downloads", parents=[common],
+                       help="下载任务记录")
+    dsub2 = p.add_subparsers(dest="action", required=True)
+    dp3 = dsub2.add_parser("list", parents=[common], help="列出下载批次")
+    dp3.add_argument("--limit", type=int, default=20)
+    dp3.add_argument("--detail", action="store_true", help="显示任务明细")
+    dsub2.add_parser("clear", parents=[common], help="清空记录")
+    p.set_defaults(func=cmd_downloads)
+
+    p = sub.add_parser("world", parents=[common],
+                       help="世界存档：信息/统计/复制/重命名/删除")
+    wsub = p.add_subparsers(dest="action", required=True)
+    wp = wsub.add_parser("list", parents=[common],
+                         help="列出世界（版本/模式/种子）")
+    wp.add_argument("--json", action="store_true")
+    for action, help_text in (("info", "世界信息（种子/版本/难度/出生点）"),
+                              ("stats", "玩家统计与进度汇总")):
+        wp = wsub.add_parser(action, parents=[common], help=help_text)
+        wp.add_argument("world")
+        wp.add_argument("--json", action="store_true")
+    for action, help_text in (("copy", "复制世界"), ("rename", "重命名世界")):
+        wp = wsub.add_parser(action, parents=[common], help=help_text)
+        wp.add_argument("world")
+        wp.add_argument("new_name")
+    wp = wsub.add_parser("delete", parents=[common],
+                         help="删除世界（默认先备份）")
+    wp.add_argument("world")
+    wp.add_argument("--yes", action="store_true", help="确认删除（不加不删）")
+    wp.add_argument("--no-backup", action="store_true",
+                    help="删除前不备份（危险）")
+    p.set_defaults(func=cmd_world)
+
+    p = sub.add_parser("jvm", parents=[common],
+                       help="JVM 预设/内存推荐/启动前检查")
+    jsub = p.add_subparsers(dest="action", required=True)
+    jsub.add_parser("presets", parents=[common], help="列出 JVM 预设")
+    jp = jsub.add_parser("show", parents=[common], help="查看当前预设参数")
+    jp.add_argument("--java-major", type=int, help="按指定 Java 大版本适配")
+    jp.add_argument("--json", action="store_true")
+    jp = jsub.add_parser("set", parents=[common], help="设置 JVM 预设")
+    jp.add_argument("preset", help="default/g1gc/zgc/low-memory")
+    jp.add_argument("--auto-memory", dest="memory_auto",
+                    action="store_true",
+                    help="同时应用按系统内存/Mod 数推荐的内存")
+    jp.add_argument("--java-major", type=int)
+    jp = jsub.add_parser("recommend", parents=[common],
+                         help="内存自动推荐")
+    jp.add_argument("--mods", type=int, help="Mod 数量（默认数 mods/ 目录）")
+    jp.add_argument("--json", action="store_true")
+    jp = jsub.add_parser("check", parents=[common], help="启动前检查清单")
+    jp.add_argument("version", nargs="?", help="版本（默认已选版本）")
+    jp.add_argument("--full-assets", action="store_true",
+                    help="含 assets objects 完整性（较慢）")
+    jp.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_jvm)
+
+    p = sub.add_parser("process", parents=[common],
+                       help="游戏进程管理（PID/运行时间/强制结束）")
+    psub2 = p.add_subparsers(dest="action", required=True)
+    pp2 = psub2.add_parser("list", parents=[common], help="列出运行中进程")
+    pp2.add_argument("--json", action="store_true")
+    pp2 = psub2.add_parser("kill", parents=[common],
+                           help="结束已登记的游戏进程")
+    pp2.add_argument("pid", type=int)
+    pp2.add_argument("--yes", action="store_true", help="确认结束（不加不结束）")
+    pp2.add_argument("--force", action="store_true",
+                     help="强制结束（SIGKILL/TerminateProcess）")
+    p.set_defaults(func=cmd_process)
+
+    p = sub.add_parser("playtime", parents=[common], help="游玩时长汇总")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_playtime)
+
+    p = sub.add_parser("update", parents=[common],
+                       help="检查启动器更新（GitHub Release，不自动替换）")
+    usub = p.add_subparsers(dest="action", required=True)
+    up = usub.add_parser("check", parents=[common], help="检查最新版")
+    up.add_argument("--force", action="store_true",
+                    help="忽略缓存强制联网")
+    up.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_update)
+
+    p = sub.add_parser("shortcut", parents=[common],
+                       help="创建桌面快捷方式（启动器/实例/服务器）")
+    ssub2 = p.add_subparsers(dest="action", required=True)
+    sp2 = ssub2.add_parser("create", parents=[common],
+                           help="创建快捷方式")
+    sp2.add_argument("--name", default="云杉启动器")
+    sp2.add_argument("--instance", help="指向指定实例快速启动")
+    sp2.add_argument("--server", help="启动后直连服务器地址/收藏名")
+    sp2.add_argument("--version", help="指定游戏版本")
+    sp2.add_argument("--url", help="生成 .url 网页快捷方式")
+    sp2.add_argument("--dest", help="目标目录（默认桌面）")
+    sp2.add_argument("--overwrite", action="store_true")
+    p.set_defaults(func=cmd_shortcut)
+
+    p = sub.add_parser("language", parents=[common],
+                       help="界面语言 zh/en（覆盖范围见说明）")
+    lsub3 = p.add_subparsers(dest="action", required=True)
+    lp3 = lsub3.add_parser("show", parents=[common], help="查看当前语言")
+    lp3.add_argument("--json", action="store_true")
+    lp3 = lsub3.add_parser("set", parents=[common], help="设置语言")
+    lp3.add_argument("language", choices=["zh", "en"])
+    p.set_defaults(func=cmd_language)
+
+    p = sub.add_parser("lan", parents=[common],
+                       help="联机助手：局域网发现/直连/P2P 说明")
+    lsub4 = p.add_subparsers(dest="action", required=True)
+    lp4 = lsub4.add_parser("discover", parents=[common],
+                           help="发现局域网开放的世界（组播监听）")
+    lp4.add_argument("--timeout", type=float, default=4.0)
+    lp4.add_argument("--json", action="store_true")
+    lp4 = lsub4.add_parser("direct", parents=[common],
+                           help="直连助手：解析/SRV/延迟/加入参数")
+    lp4.add_argument("address")
+    lp4.add_argument("--game-version", help="按版本生成加入参数")
+    lp4.add_argument("--timeout", type=float, default=5.0)
+    lp4.add_argument("--no-ping", action="store_true")
+    lp4.add_argument("--json", action="store_true")
+    lsub4.add_parser("p2p", parents=[common],
+                     help="P2P 陶瓦联机可行性说明（未实现）")
+    p.set_defaults(func=cmd_lan)
     return parser
 
 

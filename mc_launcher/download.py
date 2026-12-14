@@ -366,7 +366,9 @@ class DownloadEngine:
 
     def __init__(self, workers: int = 8, source: str | None = None,
                  on_progress: EngineProgressCallback | None = None,
-                 timeout: float = 60.0):
+                 timeout: float = 60.0, record_label: str = ""):
+        # record_label 非空时，run() 结束把批次状态记入下载任务记录
+        self.record_label = record_label
         self.workers = max(1, min(int(workers or 1), 64))
         self.source = source
         self.on_progress = on_progress
@@ -463,7 +465,15 @@ class DownloadEngine:
         for thread in threads:
             thread.join()
         self._emit()
-        return EngineResult(tasks=list(self._tasks))
+        result = EngineResult(tasks=list(self._tasks))
+        if self.record_label:
+            try:
+                from .experience import DownloadTaskRegistry
+                DownloadTaskRegistry().record_engine_result(
+                    self.record_label, result)
+            except Exception:
+                pass  # 记录失败不影响下载结果
+        return result
 
     def _worker(self) -> None:
         while True:

@@ -177,3 +177,149 @@
 - v0.10 推送：首次因服务重启中断（核实远端未应用），重试审批超时
   未执行；远端停在 v0.9 commit 4b2528d，v0.10 在本地+源码包，
   manifest ~/workspace/spruce-paths.bin（49 文件），待用户批准重试。
+
+## 对标 PCL2/HMCL 批次 5（2026-12-13 晚）— 实例导入导出（v0.11）
+- v0.10 推送重试成功（用户批准）：commit f7eb3a2（49 文件），
+  远端 main 已更新；Release 页核实最新仍为 v0.2.0-build.8
+  （7d25da1），v0.9/v0.10 构建产物待 CI 完成后再核实。
+- porting.py：PCL2（versions/<名>+PCL/Setup.ini 容忍 :/=、
+  隔离内容目录）、HMCL（hmcl.json configurations/gameDir/
+  selectedMinecraftVersion + hmclversion.cfg）、Prism/MultiMC
+  （instance.cfg + mmc-pack.json uid 组件）、普通 .minecraft
+  （多候选/直指版本目录）识别；目录/zip 导入（防穿越、剥离包裹层）
+  建隔离实例复制内容目录（不复制 versions/libraries/assets，
+  缺失版本提示）；mrpack 导出 overrides 方式（files 空、哈希清单
+  spruce-export.json、自家解析器往返验证）；启动脚本 bat/sh
+  （完整命令、MC_* 环境变量占位符、无真实 token、跨平台
+  classpath 分隔符）。CLI instances detect/import/export-*；
+  GUI 实例页导入/导出按钮。
+- 测试 221/221 通过（新增 13）。未验证：真实 PCL2/HMCL/Prism
+  安装目录实测（按公开结构构造 fixture）、导出脚本在 Windows
+  实机运行、mrpack 在 Modrinth/其他启动器导入。
+- 待推清单（用户休息，审批等明早统一处理，今晚不发起推送）：
+  批次 5 v0.11.0 本地完成，待与批次 6 一并推送（manifest 见
+  批次 6 记录，~/workspace/spruce-paths.bin）。
+
+## 对标 PCL2/HMCL 批次 6（2026-12-13 晚）— 界面与体验（v0.12）
+- experience.py：启动历史（history.json，CLI/GUI 启动结束记录
+  版本/实例/账户/时长/退出码，无 token）、首页仪表盘（最近游玩/
+  实例卡片 Mod 数与上次游玩/已安装版本/公告 NOTICE 优先+
+  GitHub Release 摘要缓存离线回退）、主题（深浅/强调色预设与
+  自定义/背景图 PNG·GIF，config 持久化，GUI 即时应用遍历
+  Listbox/Text 配色）、下载任务记录（引擎 record_label 批次
+  记录 download-tasks.json，下载页任务列表含进行中状态）、
+  日志查看器（launcher/game/crash/JVM 列表、关键词/级别过滤、
+  .gz 读取、导出脱敏）、垃圾清理（旧日志/崩溃/.part/缓存扫描
+  大小、勾选清理、删除复核防误删 saves/versions/latest.log）。
+- CLI home/theme/logs/cleanup/downloads；GUI 新增首页（首位）
+  与日志/清理页签，共 14 页签。
+- 测试 234/234 通过（批次 5+6 新增 26）；Xvfb GUI 冒烟通过
+  （14 页签、浅色+天空蓝主题切换）；CLI 冒烟通过（Prism 导入→
+  mrpack/脚本导出→home/logs/cleanup/theme/downloads）。
+- 未验证：GitHub Release 公告真实联网获取（mock fetcher 验证）、
+  背景图真实图片显示（代码路径+冒烟无图状态）、下载记录在真实
+  大批量下载下的表现。
+
+## 对标 PCL2/HMCL 批次 7（2026-12-13 晚）— 世界与玩家（v0.13）
+- worlds.py：level.dat NBT 解析器（gzip/未压缩、全部 13 种标签、
+  深度/大小/长度上限防损坏文件），种子（WorldGenSettings.seed/
+  旧 RandomSeed）、版本/DataVersion、模式/难度/极限/作弊、
+  世界时间/游戏日、出生点、生成器、天气、单人玩家概要；
+  stats/*.json 玩家统计汇总（1.13+ 与旧格式：游玩小时/死亡/
+  击杀/跳跃/距离/挖掘合成等分类总量）+ advancements 进度计数；
+  存档复制（跳过 session.lock、拒绝符号链接）/重命名（带类型
+  NBT 回写同步 LevelName、其余标签原样保留）/删除（必须显式
+  确认、默认先 zip 备份、备份失败不删），防穿越/Windows 保留名/
+  重名保护。GUI 存档页升级「存档/世界」（列表含版本/模式/种子，
+  信息/统计/复制/重命名/删除）；CLI world list/info/stats/
+  copy/rename/delete（--json/--yes/--no-backup）。
+- 未验证：真实游戏生成的 level.dat（构造 NBT fixture 覆盖全部
+  标签与新旧种子字段）、超大存档复制性能。
+
+## 对标 PCL2/HMCL 批次 8（2026-12-13 晚）— JVM/性能+进程（v0.14）
+- performance.py：JVM 预设默认/G1GC（Aikar 风格）/ZGC/低内存，
+  config.jvm_preset 持久化，启动命令注入（用户参数在后可覆盖），
+  Java 版本适配（ZGC 需 15+、21+ 分代 ZGC、Java 8 精简 G1，
+  不满足中文提示并回退）；内存自动推荐（Linux /proc/meminfo、
+  macOS sysctl、Windows GlobalMemoryStatusEx 读系统内存，
+  按 Mod 数估算并封顶给理由）；启动前检查清单（Java/预设适配/
+  内存/磁盘/版本文件完整性/账户，只读不联网，CLI/GUI 启动自动
+  提示警告不阻断）；游戏进程管理（launch_game 登记 PID 到
+  processes.json——只含 PID/版本/实例/账户/java 路径无 token，
+  CLI process list/kill 只结束已登记 PID 且必须 --yes，
+  GUI 强制结束，死 PID 自动清理）；游玩时长 playtime 汇总
+  （总/平均/按版本·实例·账户）与首页统计/实例卡片联动；
+  崩溃后自动提示首要原因+建议。GUI 新增「性能/进程」页签
+  （共 15 页签）；CLI jvm presets/show/set --auto-memory/
+  recommend/check、process、playtime。
+- 测试：批次 7+8 新增 35 个（test_worlds/test_performance：
+  NBT fixture、统计/进度、存档防穿越、预设适配、内存推荐、
+  预检、真实子进程跟踪/强制结束、时长/崩溃提示、启动命令
+  联动），全套 269/269 通过；CLI 冒烟（world 全流程含未确认
+  删除拒绝、jvm set/show/recommend/check、process/playtime）
+  与 Xvfb GUI 冒烟（15 页签、世界信息、预设落盘、预检）通过。
+- 未验证：真实游戏进程的强制结束与崩溃提示（用构造子进程/
+  崩溃报告验证）、Windows/macOS 系统内存读取与 PID 存活判断
+  （代码路径已写，本机 Linux 无法实测）、ZGC/G1GC 参数在真实
+  JVM 上的启动效果（本机无 Java）。
+
+## 对标 PCL2/HMCL 批次 9（2026-12-13 晚）— 自更新/快捷方式/i18n（v0.15）
+- updater.py：GitHub Release API 查 MistHowlJade/Spruce-Launcher
+  最新版，版本比较（v 前缀、CI -build 后缀同版本、预发布排序）、
+  按平台挑下载产物、更新日志展示、6 小时缓存+离线回退旧缓存、
+  无缓存离线诚实报错；不自动替换运行中程序（诚实说明手动替换）。
+- shortcuts.py：Windows .lnk（PowerShell WScript.Shell COM，失败
+  回退 .bat）/.url、macOS .command（.app 别名需已有应用包诚实
+  说明）、Linux .desktop（Exec 转义、可执行位、桌面目录 XDG
+  解析）；指向启动器/指定实例/服务器/版本，不含 token；
+  launch 版本参数改可选（按实例/已选版本解析）。
+- i18n.py：config language zh/en，核心字符串表（GUI 全部页签
+  标题、启动页主要标签/按钮、更新/联机页、CLI 新命令主要输出），
+  覆盖范围诚实标注，历史文案仍中文。GUI 新增「更新/快捷方式」
+  页（共 16 页签）；CLI update check、shortcut create、
+  language show/set。
+- 未验证：真实 GitHub Release 联网检查（mock fetcher 验证）、
+  Windows .lnk 实机创建与 macOS .command 双击（本机 Linux，
+  内容生成与回退逻辑有测试）。
+
+## 对标 PCL2/HMCL 批次 10（2026-12-13 晚）— 联机助手+对标收尾（v0.16）
+- lan.py：局域网世界发现（组播 224.0.2.60:4445 监听、MOTD/端口
+  解析去颜色码、去重、超时/权限/防火墙诚实提示、一键加入）、
+  直连助手（地址解析/SRV/延迟复用 servers、加入参数）、
+  servers.dat NBT 互通（未压缩、icon/acceptTextures/hideAddress、
+  未知字段往返保留、导出自动备份）；P2P 陶瓦联机仅可行性说明
+  （中继/打洞/虚拟网卡/签名/合规）+ P2PProvider 接口预留，
+  未实现不伪造。servers 增强：分组/排序/移动/JSON 导入导出。
+  GUI 新增「联机」页（共 17 页签）；CLI lan discover/direct/p2p
+  与 servers groups/group/sort/move/export/import/export-dat/
+  import-dat。
+- 对标收尾：ROADMAP 全面勾选（快捷方式/自更新🟡/多语言🟡/
+  服务器分组与 servers.dat/局域网/直连/P2P⬜）+剩余差距清单
+  8 项；README 功能总览对标表+已知限制补充（自更新不自动替换、
+  i18n 覆盖、组播限制、P2P 未实现、分组不入 servers.dat）。
+- 测试：批次 9+10 新增 32 个（版本比较/更新缓存离线、快捷方式
+  三平台内容与回退、i18n 覆盖与配置持久化、LAN 报文构造解析与
+  假 socket 发现去重、直连 SRV/延迟注入、分组排序导入导出、
+  servers.dat 往返/未知字段/备份、P2P 未实现诚实），全套
+  301/301 通过；CLI 冒烟（language en、shortcut .desktop、
+  servers 分组/export/export-dat/import-dat、lan direct、
+  lan discover 真实组播监听超时诚实返回）与 Xvfb GUI 冒烟
+  （中/英 17 页签、Launch game 英文按钮）通过。
+- 未验证：真实局域网游戏广播发现与加入（构造报文+假 socket
+  验证，本机无第二台设备/游戏）、真实 servers.dat 游戏内显示
+  （按游戏 NBT 格式构造往返验证）、Windows/macOS 快捷方式实机、
+  真实 Release 联网更新检查。
+
+## 待推清单（2026-12-13 晚，用户休息，明早统一审批）
+- 已推送：v0.10.0 commit f7eb3a2（49 文件，用户已批准）；
+  远端 main = f7eb3a2。Release 最新仍 v0.2.0-build.8
+  （7d25da1），v0.9/v0.10 的 CI/Release 待明早核实。
+- 待审批待推：批次 5 v0.11.0 + 批次 6 v0.12.0 + 批次 7
+  v0.13.0 + 批次 8 v0.14.0 + 批次 9 v0.15.0 + 批次 10
+  v0.16.0（本地完成，合并一次 snapshot 推送即可）。
+  manifest ~/workspace/spruce-paths.bin（63 文件，NUL 分隔，
+  排除 .github/workflows/*）；源码包
+  ~/workspace/your_files/spruce-launcher.zip 已更新至 v0.16。
+  测试 301/301 通过。今晚未发起推送审批（用户已睡觉，
+  审批等 2026-12-14），明早用户批准后推送并核实
+  Actions/Release，CI 失败再修复。

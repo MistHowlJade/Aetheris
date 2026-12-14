@@ -1,5 +1,134 @@
 # 更新日志
 
+## v0.16.0（2026-12-13）
+- 联机助手：局域网世界发现——监听 Minecraft LAN 组播
+  224.0.2.60:4445，解析 `[MOTD]…[/MOTD][AD]端口[/AD]` 广播
+  （去颜色码、按 host:port 去重），超时诚实提示、权限/防火墙/
+  组播隔离给出排查与直连替代；一键加入（quickPlay/旧版参数）。
+- 直连助手：地址解析 + SRV 解析 + 延迟检测（复用 servers SLP）
+  + 一键加入参数，离线给排查提示。CLI lan discover/direct/p2p，
+  GUI 新增「联机」页签（共 17 页签）。
+- 服务器收藏增强：分组（add --group/groups/group/list --group）、
+  排序（sort name/address/group/added）与手动移动（move）、
+  JSON 导入导出；与游戏 servers.dat NBT 互通（未压缩 NBT，
+  name/ip/icon/acceptTextures/hideAddress 读写、未知字段往返
+  保留、导出自动备份 servers.dat.bak-*；分组游戏不支持不写入）。
+  CLI servers export/import/export-dat/import-dat。
+- P2P 陶瓦联机：仅可行性说明（中继/打洞/虚拟网卡/签名/合规）
+  与 lan.P2PProvider 接口预留，明确未实现、不伪造可用。
+- 对标收尾：ROADMAP 全面勾选更新+剩余差距清单，README 新增
+  PCL2/HMCL 功能总览对标表与已知限制补充。
+
+## v0.15.0（2026-12-13）
+- 自更新检查：GitHub Release API 查 MistHowlJade/Spruce-Launcher
+  最新版，版本比较（v 前缀/CI -build 后缀/预发布排序）、按平台
+  挑下载产物、更新日志展示、6 小时缓存+离线回退旧缓存；
+  不自动替换运行中的程序，诚实说明手动替换。CLI update check。
+- 桌面快捷方式：Windows .lnk（PowerShell WScript.Shell COM，
+  失败回退 .bat）与 .url、macOS .command（.app 别名需已有应用包，
+  诚实说明）、Linux .desktop（Exec 转义+可执行位）；可指向
+  启动器或指定实例/服务器/版本快速启动，不含账号/token。
+  CLI shortcut create；launch 版本参数改为可选（按实例/已选
+  版本解析，方便快捷方式直达）。
+- 英文 i18n 基础：config language zh/en，核心字符串表覆盖 GUI
+  全部页签标题、启动页主要标签/按钮、更新/联机页与 CLI
+  update/shortcut/language/lan 主要输出；其余历史文案仍简体
+  中文，覆盖范围在界面与文档诚实标注。CLI language show/set，
+  GUI 新增「更新/快捷方式」页签（含语言切换，重启生效）。
+
+## v0.14.0（2026-12-13）
+- JVM 参数预设：默认/G1GC（Aikar 风格调优）/ZGC/低内存，持久化在
+  config.json（jvm_preset），启动命令自动注入（用户自定义参数在其后
+  可覆盖）；按 Java 版本适配——ZGC 需 Java 15+（21+ 自动分代 ZGC）、
+  Java 8 用精简 G1 参数，不满足时中文提示并回退可用参数。
+- 内存自动推荐：按系统总/可用内存（Linux /proc/meminfo、macOS
+  sysctl、Windows GlobalMemoryStatusEx）与 Mod 数量估算并封顶，
+  给出理由；GUI 一键应用推荐内存。
+- 启动前检查清单：Java 版本/内存/磁盘剩余/版本文件完整性
+  （可含 assets 明细）/账户状态，只读不联网；CLI/GUI 启动时
+  自动提示警告（不阻断），jvm check 看完整清单（有错误退出码 1）。
+- 游戏进程管理：启动后跟踪 PID 与运行时间，登记 processes.json
+  （只含 PID/版本/实例/账户名/java 路径，绝不含完整命令/token），
+  CLI process list/kill（只结束已登记 PID、必须 --yes、--force
+  强制）、GUI 性能/进程页强制结束按钮；死 PID 登记自动清理。
+- 游玩时长：playtime 汇总总时长/平均单次/按版本·实例·账户拆分，
+  首页统计与实例卡片联动显示游玩小时；游戏崩溃后自动提示
+  首要原因与建议（复用崩溃分析，指向报告文件）。
+- GUI 新增「性能/进程」页签（共 15 页签）；CLI jvm presets/show/
+  set [--auto-memory]/recommend/check、process list/kill、playtime。
+
+## v0.13.0（2026-12-13）
+- level.dat NBT 解析器（纯标准库）：gzip/未压缩、全部 13 种标签
+  （Compound/List/数值/字符串/ByteArray/IntArray/LongArray），
+  深度与大小上限防损坏文件；读种子（WorldGenSettings.seed/旧
+  RandomSeed）、版本/DataVersion、游戏模式/难度/极限/作弊、
+  世界时间/游戏日、出生点、生成器、天气、上次游玩与单人玩家
+  概要（生命/饱食/经验/维度/位置）。
+- 玩家统计：stats/*.json 汇总（1.13+ 与旧格式，游玩小时/死亡/
+  击杀/跳跃/移动距离/挖掘合成等分类总量）+ advancements 进度
+  完成计数（每玩家与合计）。
+- 存档复制/重命名/删除：防路径穿越与符号链接、Windows 保留名
+  校验、目标重名保护；复制跳过 session.lock 并同步 level.dat
+  世界名（带类型 NBT 回写、其余标签原样保留），重命名同理；
+  删除必须显式确认（CLI --yes/GUI 确认框），默认先 zip 备份
+  到 backups/ 再删（备份失败不删）。
+- GUI「存档备份」页升级为「存档/世界」（列表含版本/模式/种子，
+  世界信息/玩家统计/复制/重命名/删除）；CLI world list/info/
+  stats/copy/rename/delete（--json）。
+- 单元测试增至 269 个（批次 7+8 新增 35：构造 NBT fixture 覆盖
+  全部标签、统计/进度、存档操作防穿越、预设适配、内存推荐、
+  启动前检查、真实子进程跟踪/强制结束、时长与崩溃提示）；
+  GUI 15 页签 Xvfb 冒烟通过。
+
+## v0.12.0（2026-12-13）
+- 首页仪表盘：启动历史（history.json 记录版本/实例/账户名/时长/
+  退出码，不含 token，CLI/GUI 启动结束自动记录）、最近游玩、
+  实例卡片（版本/加载器/Mod 数/上次游玩）、已安装版本列表、
+  公告位（优先游戏目录 NOTICE.md，其次 GitHub Release 摘要，
+  6 小时缓存+离线回退，获取失败诚实显示暂无公告）。
+- 主题系统：深色/浅色模式、强调色预设（云杉绿/天空蓝/紫罗兰/
+  落日橙/樱花粉/石墨灰）或自定义 #rrggbb、自定义背景图路径
+  （PNG/GIF，首页显示），持久化在 config.json，GUI 即时应用
+  （ttk 样式+Listbox/Text 配色遍历刷新）。CLI theme show/set。
+- 下载管理完善：下载引擎批次自动记录（版本/整合包下载，
+  download-tasks.json 限量保留），下载页任务列表显示进行中
+  引擎状态与历史批次（完成/部分失败/取消、文件数、字节数），
+  可清空；CLI downloads list [--detail]/clear。
+- 日志查看器：launcher/game/crash/JVM 日志列表（大小/时间）、
+  关键词+级别过滤搜索、.gz 归档日志读取、导出自动脱敏
+  （复用崩溃分析脱敏规则）。GUI「日志 / 清理」页签；
+  CLI logs list/show/export。
+- 垃圾清理：扫描旧日志（归档/按日期）/崩溃报告/JVM 崩溃/
+  .part 残片/缓存目录（大小+类别汇总，可设天数阈值），
+  GUI 勾选+确认清理，CLI cleanup scan / clean --yes；
+  删除前逐项复核在游戏目录内且属可清理类别，saves/versions/
+  mods/libraries/assets/latest.log/options.txt 永不删除。
+- 单元测试增至 234 个（历史/主题/公告缓存/仪表盘/下载记录/
+  日志过滤脱敏/清理防误删）；GUI 14 页签 Xvfb 冒烟通过
+  （含浅色主题切换）。
+
+## v0.11.0（2026-12-13）
+- 实例导入：识别 PCL2（versions/<名> 结构 + PCL/Setup.ini 配置、
+  版本隔离内容目录）、HMCL（hmcl.json configurations/gameDir +
+  hmclversion.cfg）、Prism/MultiMC（instance.cfg + mmc-pack.json
+  组件 uid 解析 minecraft/fabric/quilt/forge/neoforge/liteloader）、
+  普通 .minecraft（多版本候选、直指 versions/<名>）；目录与 zip
+  （安全解压防穿越、单层包裹剥离）均可。导入建隔离实例并复制
+  mods/config/resourcepacks/shaderpacks/kubejs/scripts/saves/
+  options.txt 等，不复制 versions/libraries/assets，缺失版本与
+  未知游戏版本诚实提示；重名保护、--no-copy/--no-saves/--overwrite。
+- 实例导出：.mrpack（modrinth.index.json dependencies 含
+  minecraft+加载器，本地文件 overrides 方式、files 为空不编造
+  下载直链，spruce-export.json 记录 sha1/sha512/大小，可被自家
+  整合包解析器读回；默认不含存档，--include-saves 可选）；
+  启动脚本 .bat/.sh（完整 java 命令含 classpath/内存/JVM 参数，
+  角色名/UUID/token 为 MC_PLAYER_NAME/MC_PLAYER_UUID/
+  MC_ACCESS_TOKEN 环境变量占位符，绝不写真实 token，脚本不登录）。
+- GUI 实例页新增导入（目录/zip）/导出 mrpack/导出脚本按钮；
+  CLI instances detect/import/export-mrpack/export-script。
+- 单元测试增至 221 个（四种来源 fixture、导入复制、mrpack 往返、
+  脚本占位符与跨平台 classpath 分隔符）。
+
 ## v0.10.0（2026-12-13）
 - 多账户档案：accounts.json 存非敏感档案（Microsoft/authlib 类型、
   显示名、uuid、外置服务器/用户名），当前账户切换、删除（连带清

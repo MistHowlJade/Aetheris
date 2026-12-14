@@ -1,6 +1,6 @@
 # 云杉启动器（Spruce Launcher）
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.10）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.16）。
 
 对标 PCL2/HMCL 的功能清单与差距见 [ROADMAP.md](ROADMAP.md)。
 
@@ -18,7 +18,9 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.10）�
 - **皮肤/披风**：查看当前皮肤/披风与可用披风、预览图、上传皮肤 PNG 或用 URL 更换（classic/slim）、重置皮肤、切换/隐藏披风（需 Microsoft 正版登录，外置账户到其服务器网站改）。
 - **外置登录（authlib-injector）**：填入合法 Yggdrasil 服务器地址（如 LittleSkin 等皮肤站/社区服务器，强制 https）登录，支持角色选择，启动自动下载校验 authlib-injector 并 `-javaagent` 注入。密码不保存；**不支持离线/盗版绕过**。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
-- **GUI + CLI**：深色主题图形界面（启动 / Mod·资源包 / 实例 / 存档备份 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载 / 账户页签）；同时提供命令行入口便于调试与脚本化。
+- **GUI + CLI**：图形界面（首页 / 启动 / Mod·资源包 / 实例 / 存档·世界 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载 / 账户 / 日志·清理 / 性能·进程 / 更新·快捷方式 / 联机，共 17 页签）；同时提供命令行入口便于调试与脚本化。
+- **首页与主题**：首页仪表盘（最近游玩/启动记录与累计时长、实例卡片含 Mod 数与上次游玩、已安装版本、公告位优先读游戏目录 `NOTICE.md`、可联网取 GitHub Release 摘要带缓存离线回退）；主题系统（深色/浅色、强调色预设或自定义 `#rrggbb`、自定义背景图 PNG/GIF，配置持久化、GUI 即时应用）。
+- **下载管理/日志/清理**：下载页任务列表（进行中引擎状态 + 历史批次完成/失败/取消记录）；日志查看器（launcher/game/crash/JVM 日志列表、关键词与级别过滤搜索、导出自动脱敏）；垃圾清理（旧日志/崩溃报告/`.part`/缓存扫描大小、勾选清理、删除前复核类别防误删存档与版本文件）。
 - **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge/Quilt 并创建实例）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
 - **下载增强**：官方 / **BMCLAPI 镜像**源切换（覆盖 Mojang 元数据与 client、libraries、assets、Fabric/Forge/NeoForge/Quilt 的 meta 与 maven；登录、Modrinth、CurseForge、Adoptium 不走镜像）；多线程并发下载引擎（1–64 线程，聚合进度/速度/ETA，可暂停/取消）；断点续传（Range + `.part`）；文件补全与修复（按 version JSON 校验 client/libraries/natives/assets 缺失或哈希不符，dry-run 只报告）。
 - **Fabric / Quilt**：官方 meta API 列出 loader 版本，一键安装（合并 inheritsFrom profile、下载 libraries），装完自动选中对应版本启动；整合包 Quilt 依赖自动装。
@@ -28,13 +30,20 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.10）�
 - **Forge / NeoForge**：查询可用版本、下载官方 installer 并用 Java 运行 `--installClient`（需要本机 Java；installer 生成的版本随后在版本列表中选择启动）。
 - **Mod / 资源包 / 光影管理**：列表、导入本地文件、启用/禁用（`.disabled` 后缀）、删除；集成 **Modrinth** 搜索并按游戏版本+加载器下载兼容文件。
 - **多实例**：保存多个配置档案（名称、游戏版本、加载器、游戏目录、内存），一键切换。
+- **实例导入/导出**：导入 PCL2（`.minecraft/versions/<名>` + PCL `Setup.ini` 配置识别）、HMCL（`hmcl.json`/`hmclversion.cfg`）、Prism/MultiMC（`instance.cfg` + `mmc-pack.json` 组件解析）、普通 `.minecraft`（目录或 zip，防路径穿越）；复制 mods/config/资源包/光影/存档等内容到隔离实例，不复制 versions/libraries/assets（缺失版本诚实提示需重新安装）。导出整合包 `.mrpack`（本地文件 overrides 方式，`files` 为空不编造直链，`spruce-export.json` 附 sha1/sha512 哈希清单）；导出启动脚本 `.bat`/`.sh`（完整 java 命令，角色名/UUID/token 只写环境变量占位符，不写真实 token、不负责登录）。
 - **Java 自动下载**：从 Adoptium 下载 Temurin JRE 8/17/21 到游戏目录 `runtimes/` 并设为默认 Java（解压防路径穿越）。
 - **存档备份**：世界列表、一键 zip 备份、恢复（覆盖前自动备份当前世界）。
+- **世界与玩家**：解析 `level.dat` NBT（纯标准库，全部标签类型）显示种子、版本、游戏模式/难度、世界时间/游戏日、出生点、生成器与玩家概要；汇总 `stats/*.json` 玩家统计（游玩小时/死亡/击杀/挖掘等，新旧格式）与 `advancements` 进度计数；存档复制/重命名（同步 `level.dat` 世界名）/删除（防穿越、必须确认、默认先备份）。
+- **JVM 性能与进程**：JVM 参数预设（默认/G1GC/ZGC/低内存，按 Java 版本适配、ZGC 需 15+ 不满足自动回退提示）；按系统内存与 Mod 数自动推荐分配内存；启动前检查清单（Java/内存/磁盘/版本文件/账户）；游戏进程跟踪（PID/运行时间、强制结束，只结束本启动器登记的进程且登记不含 token）；游玩时长汇总（总时长/按版本·实例·账户，首页联动）；崩溃后自动提示首要原因与建议。
 - **服务器列表与延迟检测**：收藏服务器（名称+地址，支持 SRV 记录自动解析与 IPv6），用 Server List Ping 协议并发检测在线状态、延迟、版本、在线人数与 MOTD；一键加入（1.20+ 用 `--quickPlayMultiplayer`，旧版用 `--server/--port`）。
 - **截图管理**：列出 `screenshots/` 截图（尺寸/大小/时间，PNG/JPEG 文件头解析），GUI 可预览 PNG 缩略图、删除、打开截图目录；删除严格限制在截图目录内。
 - **游戏设置**：查看/修改 `options.txt` 常用设置（渲染/模拟距离、FOV、亮度、帧率、垂直同步、全屏、语言、难度、粒子、画质等 25 项，带校验），保留未知键与顺序，保存前自动备份 `options.txt.bak` 并可恢复。
 - **数据包管理**：按世界管理 `saves/<世界>/datapacks`（列出世界/数据包含 pack.mcmeta 描述、导入 zip 并校验结构、启用/禁用、删除，文件夹形式数据包也可列出启停删除）。
 - **Mod 依赖/冲突检查**：解析 Fabric/Quilt/Forge/NeoForge 的 Mod 描述文件，报告缺失前置、版本不满足（支持 `>=`/`~`/`^`/`*`/`||`/Maven 区间等范围）、重复 Mod id、breaks/conflicts 命中与无法解析的 jar。
+- **自更新检查**：查 GitHub Release（MistHowlJade/Spruce-Launcher）最新版并比较版本、按平台挑下载产物、展示更新日志，6 小时缓存+离线回退；**不自动替换运行中的程序**，下载后手动替换。
+- **桌面快捷方式**：Windows `.lnk`（PowerShell COM，失败回退 `.bat`）/`.url`、macOS `.command`、Linux `.desktop`，可指向启动器本身或指定实例/服务器快速启动（不含账号/token，启动仍走正版登录）。
+- **英文 i18n 基础**：语言配置 zh/en（config `language`），覆盖 GUI 全部页签标题、启动页主要标签/按钮、更新/联机页与 CLI update/shortcut/language/lan 主要输出；其余历史文案仍为简体中文（覆盖范围诚实标注，逐步迁移）。
+- **联机助手**：局域网世界发现（监听组播 224.0.2.60:4445 解析 MOTD/端口，超时与防火墙/组播隔离诚实提示，一键加入）；直连助手（地址解析/SRV/延迟检测/一键加入参数）；服务器收藏分组/排序/手动移动、JSON 导入导出、与游戏 `servers.dat` NBT 互通（保留 icon/acceptTextures/hideAddress 与未知字段，导出自动备份；分组游戏不支持不写入）。P2P 陶瓦联机仅可行性说明与接口预留，未实现。
 - **崩溃日志分析**：解析 `crash-reports/`、`logs/latest.log` 与 hs_err JVM 崩溃日志，识别内存不足、Java 版本不匹配、缺失前置、Mixin 冲突、重复 Mod、显卡/OpenGL、存档损坏等常见原因并给中文建议；提取异常、堆栈与疑似相关 Mod，证据自动隐藏 token（本地分析，不上传日志）。
 
 ## 快速开始
@@ -70,6 +79,39 @@ python -m mc_launcher optifine install 1.21.4 --mode mods     # OptiFine 放进 
 python -m mc_launcher liteloader list                         # LiteLoader 旧版列表
 python -m mc_launcher instances isolate 我的实例 --migrate copy  # 开启版本隔离并迁移
 python -m mc_launcher launch quilt-loader-0.26.0-1.21.4 --instance 我的实例
+python -m mc_launcher instances detect <PCL2/HMCL/Prism目录>   # 识别可导入实例
+python -m mc_launcher instances import <目录或zip> [--name 名] [--no-saves]
+python -m mc_launcher instances export-mrpack 我的实例 我的包.mrpack
+python -m mc_launcher instances export-script 我的实例 launch.bat  # 或 .sh
+python -m mc_launcher home [--online]                  # 首页仪表盘
+python -m mc_launcher theme set --mode light --accent "#42a5f5" --background bg.png
+python -m mc_launcher logs list                        # 日志列表
+python -m mc_launcher logs show <日志> --level ERROR   # 过滤查看（脱敏）
+python -m mc_launcher logs export <日志> out.log       # 导出脱敏日志
+python -m mc_launcher cleanup scan                     # 垃圾清理扫描
+python -m mc_launcher cleanup clean --yes              # 确认清理
+python -m mc_launcher downloads list --detail          # 下载任务记录
+python -m mc_launcher world list                       # 世界列表（版本/模式/种子）
+python -m mc_launcher world info 我的世界               # 世界信息（NBT 解析）
+python -m mc_launcher world stats 我的世界              # 玩家统计与进度
+python -m mc_launcher world copy 我的世界 副本          # 复制（rename/delete 同理，delete 需 --yes）
+python -m mc_launcher jvm presets                      # JVM 参数预设列表
+python -m mc_launcher jvm set g1gc --auto-memory       # 应用预设+推荐内存
+python -m mc_launcher jvm recommend                    # 内存自动推荐
+python -m mc_launcher jvm check 1.21.4                 # 启动前检查清单
+python -m mc_launcher process list                     # 游戏进程 PID/运行时间
+python -m mc_launcher process kill <PID> --yes --force # 强制结束游戏
+python -m mc_launcher playtime                         # 游玩时长汇总
+python -m mc_launcher update check [--force]           # 检查启动器更新（不自动替换）
+python -m mc_launcher shortcut create --instance 我的实例  # 桌面快捷方式（可加 --server）
+python -m mc_launcher language set en                  # 界面语言 zh/en（重启生效）
+python -m mc_launcher lan discover                     # 发现局域网开放的世界
+python -m mc_launcher lan direct mc.example.com        # 直连助手（SRV/延迟/加入参数）
+python -m mc_launcher lan p2p                          # P2P 联机可行性说明（未实现）
+python -m mc_launcher servers add 生存服 mc.example.com --group 生存
+python -m mc_launcher servers groups                   # 分组/排序 sort/移动 move
+python -m mc_launcher servers export-dat               # 导出到游戏 servers.dat（自动备份）
+python -m mc_launcher servers import-dat               # 从游戏 servers.dat 导入收藏
 python -m mc_launcher account list                            # 多账户档案
 python -m mc_launcher account add-authlib https://littleskin.cn/api/yggdrasil 你的用户名
 python -m mc_launcher launch 1.21.4 --account 角色名          # 按账户启动（含外置注入）
@@ -168,11 +210,33 @@ mc_launcher/
   datapacks.py    按世界的数据包管理
   modcheck.py     Mod 依赖/冲突检查（Fabric/Quilt/Forge/NeoForge）
   modpack.py      整合包安装/导入（mrpack/CurseForge/普通 zip）
-  gui.py          Tkinter 深色界面
+  porting.py      实例导入（PCL2/HMCL/Prism/MultiMC）与导出（mrpack/脚本）
+  experience.py   首页仪表盘/历史/主题/下载记录/日志/清理
+  worlds.py       level.dat NBT 解析/玩家统计/存档复制重命名删除
+  performance.py  JVM 预设/内存推荐/启动前检查/进程管理/时长
+  updater.py      自更新检查（GitHub Release/版本比较/缓存离线回退）
+  shortcuts.py    桌面快捷方式（lnk/bat/url/command/desktop）
+  i18n.py         英文 i18n 字符串表（zh/en，覆盖范围见模块说明）
+  lan.py          联机助手（局域网发现/直连/servers.dat/P2P 预留）
+  gui.py          Tkinter 界面（主题系统）
   cli.py          命令行入口
 tests/            单元测试（python -m unittest discover -s tests -v）
 SpruceLauncher.spec / build.py / .github/workflows/build.yml   打包
 ```
+
+## 对标 PCL2 / HMCL 功能总览
+
+详细逐项状态与差距见 [ROADMAP.md](ROADMAP.md)。摘要（✅ 已实现｜🟡 部分｜⬜ 未实现｜🚫 不做）：
+
+| 领域 | 云杉现状 |
+|---|---|
+| 账号 | Microsoft 正版 🟡（需自备 Azure Client ID+Mojang 审核）、外置登录 ✅、多账号 ✅、皮肤/披风 ✅、离线登录 🚫（正版 only） |
+| 版本/加载器 | 官方版本 ✅、Fabric/Quilt ✅、Forge/NeoForge/OptiFine 🟡（官方 installer/BMCLAPI 索引）、LiteLoader 🟡、版本隔离 ✅、Java 自动下载 🟡 |
+| 下载 | BMCLAPI 镜像 ✅、多线程/断点续传/暂停取消 ✅、文件补全修复 ✅、失败自动换源 🟡 |
+| 整合包/内容 | mrpack 一键安装 ✅、CurseForge 🟡（需 API key）、实例导入 PCL2/HMCL/Prism ✅、mrpack/脚本导出 ✅、Modrinth ✅、Mod 依赖检查 ✅、在线整合包浏览 ⬜、Mod 更新检查 ⬜ |
+| 实例/存档 | 多实例 ✅、世界 NBT 解析/统计 ✅、存档备份/复制/重命名/删除 ✅、截图/游戏设置/数据包 ✅ |
+| 服务器/联机 | 收藏/延迟/SRV/一键加入 ✅、分组排序/servers.dat 互通 ✅、局域网发现 ✅、直连助手 ✅、P2P 陶瓦联机 ⬜（仅可行性说明+接口预留） |
+| 体验/诊断 | 首页/主题/公告 ✅、日志/清理/下载记录 ✅、崩溃分析 ✅、JVM 预设/内存推荐/进程/时长 ✅、自更新检查 🟡（不自动替换）、桌面快捷方式 ✅、英文 i18n 🟡（核心界面）、代码签名 ⬜ |
 
 ## 已知限制
 
@@ -181,4 +245,7 @@ SpruceLauncher.spec / build.py / .github/workflows/build.yml   打包
 - Java 自动下载提供 Temurin JRE 8/17/21；较新游戏版本需要 Java 21 或更高。
 - 正版登录依赖你自己的 Azure Client ID 及 Mojang 应用审核（见上）。
 - 打包产物未做代码签名/公证。
+- 自更新只检查并给出下载链接，不自动替换运行中的程序（需手动下载 Release 产物替换）；英文 i18n 只覆盖核心界面（页签/启动页主要文案/更新·联机页与新 CLI），其余历史文案仍为简体中文。
+- 局域网发现依赖组播（224.0.2.60:4445）：防火墙、公司/校园网组播隔离或不同网段时发现不到，请用直连助手输入房主 IP:端口；P2P 陶瓦联机未实现（需中继/打洞/虚拟网卡与原生组件，见 ROADMAP 可行性说明）。
+- 服务器分组只存在启动器收藏里，游戏 `servers.dat` 无分组字段，导出时不写入（icon/acceptTextures/hideAddress 与未知字段会保留）。
 - 极旧版本（1.5 以前）的 assets 布局与旧式 natives 处理未做专门兼容，重点保证 1.12+ 至最新版的启动命令构造。

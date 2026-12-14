@@ -432,15 +432,25 @@ class ServerEntry:
     name: str
     address: str
     added_at: str = ""
+    group: str = ""               # 分组（v0.16，空=未分组）
+    icon: str = ""                # servers.dat 图标 base64（游戏互通）
+    hide_address: bool = False    # servers.dat hideAddress
+    accept_textures: bool | None = None  # servers.dat acceptTextures
 
     def __post_init__(self) -> None:
         self.name = str(self.name or "").strip()
         self.address = str(self.address or "").strip()
+        self.group = str(self.group or "").strip()[:40]
+        self.icon = str(self.icon or "")
+        self.hide_address = bool(self.hide_address)
+        if self.accept_textures is not None:
+            self.accept_textures = bool(self.accept_textures)
         if not self.address:
             raise ServerError("服务器地址不能为空")
         parse_address(self.address)  # 校验格式
         if not self.name:
             self.name = self.address
+        self.extra_nbt: dict = {}  # servers.dat 未知字段（不进 JSON）
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -485,8 +495,74 @@ class ServerStore:
             ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.path)
 
-    def list(self) -> list[ServerEntry]:
-        return list(self._entries)
+    def list(self, group: str | None = None) -> list[ServerEntry]:
+        entries = list(self._entries)
+        if group is not None:
+            entries = [e for e in entries if e.group == group.strip()]
+        return entries
+
+    def groups(self) -> list[dict]:
+        """分组清单：[{group, count}]，未分组记为 ''，按名称排序。"""
+        counts: dict[str, int] = {}
+        for entry in self._entries:
+            counts[entry.group] = counts.get(entry.group, 0) + 1
+        return [{"group": g, "count": counts[g]}
+                for g in sorted(counts, key=lambda x: (x == "", x.lower()))]
+
+    def set_group(self, name_or_address: str, group: str) -> ServerEntry:
+        entry = self.get(name_or_address)
+        if entry is None:
+            raise ServerError(f"找不到收藏服务器：{name_or_address}")
+        entry.group = str(group or "").strip()[:40]
+        self._save()
+        return entry
+
+    def sort(self, key: str = "name", reverse: bool = False) -> list:
+        """按 name/address/group/added 排序并持久化（手动顺序用 move）。"""
+        key = str(key or "name").lower()
+        if key not in ("name", "address", "group", "added"):
+            raise ServerError("排序方式只能是 name/address/group/added")
+        attr = {"added": "added_at"}.get(key, key)
+        self._entries.sort(
+            key=lambda e: (getattr(e, attr).lower(), e.name.lower()),
+            reverse=reverse)
+        self._save()
+        return self.list()
+
+    def export_json(self, path) -> Path:
+        path = Path(path).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(
+            {"servers": [e.to_dict() for e in self._entries]},
+            ensure_ascii=False, indent=2), encoding="utf-8")
+        return path
+
+    def import_json(self, path, overwrite: bool = False) -> dict:
+        path = Path(path).expanduser()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ServerError(f"无法读取导入文件 {path}：{exc}") from exc
+        items = data.get("servers", []) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise ServerError("导入文件格式不对：应为 {servers: [...]}")
+        imported = skipped = 0
+        for item in items:
+            try:
+                entry = ServerEntry.from_dict(item)
+            except (ServerError, TypeError):
+                skipped += 1
+                continue
+            existing = self.get(entry.address) or self.get(entry.name)
+            if existing and not overwrite:
+                skipped += 1
+                continue
+            if existing:
+                self._entries.remove(existing)
+            self._entries.append(entry)
+            imported += 1
+        self._save()
+        return {"imported": imported, "skipped": skipped}
 
     def get(self, name_or_address: str) -> ServerEntry | None:
         key = (name_or_address or "").strip().lower()
@@ -496,9 +572,13 @@ class ServerStore:
         return None
 
     def add(self, name: str, address: str,
-            overwrite: bool = False) -> ServerEntry:
-        entry = ServerEntry(name=name, address=address,
-                            added_at=time.strftime("%Y-%m-%d %H:%M:%S"))
+            overwrite: bool = False, group: str = "", icon: str = "",
+            hide_address: bool = False,
+            accept_textures: bool | None = None) -> ServerEntry:
+        entry = ServerEntry(
+            name=name, address=address, group=group, icon=icon,
+            hide_address=hide_address, accept_textures=accept_textures,
+            added_at=time.strftime("%Y-%m-%d %H:%M:%S"))
         existing = self.get(entry.name) or self.get(entry.address)
         if existing and not overwrite:
             raise ServerError(

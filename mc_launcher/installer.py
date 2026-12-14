@@ -141,7 +141,8 @@ def _run_items(items: list[DownloadItem], done: int, total: int,
                      snapshot.describe())
 
     engine = DownloadEngine(workers=workers, source=source,
-                            on_progress=on_progress)
+                            on_progress=on_progress,
+                            record_label="版本文件下载")
     if on_engine:
         on_engine(engine)  # GUI 借此暂停/取消
     for item in items:
