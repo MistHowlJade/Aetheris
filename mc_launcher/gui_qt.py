@@ -1275,7 +1275,7 @@ class ChatRowDelegate(QStyledItemDelegate):
             painter.setBrush(QColor(T.ACCENT))
             painter.drawRoundedRect(rect, 12, 12)
         icon = index.data(Qt.DecorationRole)
-        if icon is not None:
+        if icon is not None and not icon.isNull():
             path = QPainterPath()
             path.addEllipse(rect.left() + 10, rect.top() + 8, 40, 40)
             painter.save()
@@ -1389,6 +1389,14 @@ class MainWindow(QMainWindow):
             pass
         self._refresh_versions_async()
         self._detect_java_async()
+
+    def closeEvent(self, ev):  # noqa: N802
+        for worker in list(getattr(self, "_workers", [])):
+            try:
+                worker.wait(3000)
+            except Exception:
+                pass
+        super().closeEvent(ev)
 
     def _resolve_dark(self) -> bool:
         if self._theme_mode == "dark":
