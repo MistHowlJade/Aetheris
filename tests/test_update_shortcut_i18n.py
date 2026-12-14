@@ -140,7 +140,7 @@ class ShortcutTest(unittest.TestCase):
             name="Spruce", dest_dir=self.dest, system="Darwin",
             executable="/Applications/Spruce")
         self.assertEqual(result.kind, "command")
-        self.assertTrue(result.path.read_text().startswith("#!/bin/zsh"))
+        self.assertTrue(result.path.read_text(encoding="utf-8").startswith("#!/bin/zsh"))
         self.assertIn(".app", result.note)
 
     def test_windows_bat_fallback(self):
@@ -168,7 +168,7 @@ class ShortcutTest(unittest.TestCase):
         result = shortcuts.create_url_shortcut(
             "发布页", "https://github.com/MistHowlJade/Spruce-Launcher",
             dest_dir=self.dest)
-        self.assertIn("URL=https://", result.path.read_text())
+        self.assertIn("URL=https://", result.path.read_text(encoding="utf-8"))
         with self.assertRaises(shortcuts.ShortcutError):
             shortcuts.create_url_shortcut("x", "file:///etc/passwd",
                                           dest_dir=self.dest)

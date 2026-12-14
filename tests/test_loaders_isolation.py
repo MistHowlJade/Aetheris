@@ -79,7 +79,7 @@ class QuiltTest(unittest.TestCase):
             self.assertEqual(dl.call_count, 2)
             written = json.loads((game / "versions" / result.version_id
                                   / f"{result.version_id}.json")
-                                 .read_text())
+                                 .read_text(encoding="utf-8"))
             self.assertEqual(written["id"], result.version_id)
             self.assertTrue((game / "versions" / result.version_id
                              / f"{result.version_id}.jar").is_file())

@@ -135,9 +135,9 @@ class TestMrpackInstall(unittest.TestCase):
             self.assertEqual(len(downloader.calls), 2)
             # overrides + client-overrides 解压
             self.assertEqual(
-                (game_dir / "config/example.toml").read_text(), "a=1")
+                (game_dir / "config/example.toml").read_text(encoding="utf-8"), "a=1")
             self.assertEqual(
-                (game_dir / "options.txt").read_text(), "fov:90")
+                (game_dir / "options.txt").read_text(encoding="utf-8"), "fov:90")
             self.assertEqual(result.downloaded, 2)
             self.assertEqual(result.extracted, 2)
             self.assertTrue(result.loader_installed)
@@ -242,11 +242,11 @@ class TestCurseForge(unittest.TestCase):
                 install_loader=False, downloader=FakeDownloader())
             self.assertEqual(len(result.pending), 2)
             self.assertIsNotNone(result.pending_path)
-            payload = json.loads(result.pending_path.read_text())
+            payload = json.loads(result.pending_path.read_text(encoding="utf-8"))
             self.assertEqual(len(payload["files"]), 2)
             self.assertIn("API key", payload["note"])
             self.assertEqual(
-                (result.game_dir / "config/cf.toml").read_text(), "b=2")
+                (result.game_dir / "config/cf.toml").read_text(encoding="utf-8"), "b=2")
             self.assertIn("未能自动下载", result.summary())
 
     def test_install_with_direct_link(self):

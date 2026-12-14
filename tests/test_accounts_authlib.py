@@ -61,7 +61,7 @@ class AccountStoreTest(unittest.TestCase):
             removed = reloaded.remove("Alex")
             self.assertEqual(removed.id, ext.id)
             self.assertNotIn(ext.token_key, tokens.data)  # token 一并清
-            raw = path.read_text()
+            raw = path.read_text(encoding="utf-8")
             self.assertNotIn("SECRET", raw)
             self.assertNotIn("token", raw.lower().replace("token_key", ""))
 

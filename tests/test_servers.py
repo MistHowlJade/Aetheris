@@ -166,7 +166,9 @@ class FakeServerTest(unittest.TestCase):
         sock.close()
         status = ping_server(f"127.0.0.1:{port}", timeout=2)
         self.assertFalse(status.online)
-        self.assertIn("拒绝", status.error)
+        # Windows 防火墙可能丢弃连接表现为超时，两种都算不可达
+        self.assertTrue("拒绝" in status.error or "超时" in status.error,
+                        status.error)
 
     def test_ping_bad_address(self):
         status = ping_server("host:notaport")

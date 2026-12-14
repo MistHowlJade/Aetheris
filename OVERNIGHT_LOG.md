@@ -323,3 +323,13 @@
   测试 301/301 通过。今晚未发起推送审批（用户已睡觉，
   审批等 2026-12-14），明早用户批准后推送并核实
   Actions/Release，CI 失败再修复。
+
+## v0.11–v0.16 推送（2026-12-14，用户批准）
+- 一次性 snapshot 推送 63 文件：commit 5ee91fe，远端 main
+  已读回验证 __version__ = 0.16.0。
+- Actions run #12：macOS/Linux 测试+打包成功，Windows 2 个
+  测试失败（ping 拒绝在 Windows 防火墙下表现为超时；
+  CurseForge 待下载清单测试 read_text 未指定 utf-8，
+  Windows cp1252 解码中文报错）。已修复测试后重推。
+- Release tag 文案 v0.2.0-build.N 为 workflow 写死，
+  集成无 workflows 权限修改，如实记录。
