@@ -80,7 +80,7 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}-build.${{ github.run_number }}
           name: Aetheris 启动器 v${{ steps.ver.outputs.version }}（构建 ${{ github.run_number }}）
           body: |
-            Aetheris 启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（Windows / macOS / Linux），Microsoft 正版登录。
+            Aetheris 启动器：Minecraft Java 版全平台启动器（Windows / macOS / Linux），Microsoft 正版登录。
 
             下载对应平台文件即可运行（未签名：Windows 可能弹 SmartScreen 提示，
             macOS 请解压后右键「打开」，Linux 需先 `chmod +x Aetheris-linux`）。
