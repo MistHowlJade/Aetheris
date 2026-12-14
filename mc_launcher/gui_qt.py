@@ -1,8 +1,13 @@
-"""Aetheris Qt GUI（v0.19）：PySide6 新界面，设计规范见 DESIGN.md。
+"""Aetheris Qt GUI（v0.21）：浅色 / 深色双主题。
 
-学 PCL2 的「干净」：浅色底、白卡片、大留白、圆角+柔和阴影、清晰字号层级；
-保留 Aetheris 神秘以太：深空渐变 Hero、星点、紫→青点缀。
-核心逻辑全部复用既有模块；旧 Tkinter GUI（gui.py）保留为 fallback。
+界面方向（完整审计见 DESIGN.md §10）：安静、确切、带一点手工感；
+世界是方块地形的剖面——草、泥土、石头与纸面图鉴。颜色只集中在
+主页一幅程序绘制的地层剖面和草方块标志上，导航、按钮与列表保持
+暖中性色、发丝线与真实数据。核心逻辑复用既有模块；旧 Tkinter
+GUI（gui.py）保留为 fallback。
+
+设计方法采用 unslop（Damir Sokolovsky @heydamir，CC BY 4.0，
+https://github.com/heydamir/unslop），本文件为其适配成果。
 """
 from __future__ import annotations
 
@@ -18,11 +23,11 @@ from . import __version__
 from .config import LauncherConfig
 
 try:
-    from PySide6.QtCore import (QEasingCurve, Property, QPropertyAnimation, Qt,
+    from PySide6.QtCore import (QEasingCurve, Property, QPropertyAnimation, QSize, Qt,
+                                QVariantAnimation,
                                 QThread, Signal)
-    from PySide6.QtGui import (QBrush, QColor, QFont, QLinearGradient,
-                               QPainter, QPainterPath, QPen, QPixmap,
-                               QRadialGradient)
+    from PySide6.QtGui import (QBrush, QColor, QFont, QIcon, QImage,
+                               QPainter, QPainterPath, QPen, QPixmap)
     from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox,
                                    QFileDialog, QFrame, QGraphicsDropShadowEffect,
                                    QGraphicsOpacityEffect, QHBoxLayout, QLabel,
@@ -42,181 +47,239 @@ def qt_available() -> bool:
 
 # ---------------------------------------------------------------- 设计令牌
 class T:
-    """Design tokens（与 DESIGN.md 一致）。"""
-    BG = "#eef0f6"          # 内容区底：浅薰衣草灰
-    SIDEBAR = "#e7eaf4"
-    CARD = "#ffffff"
-    BORDER = "#e2e5f0"
-    TEXT = "#1b1e2a"
-    MUTED = "#5a6076"
-    FAINT = "#8a90a6"
-    ACCENT = "#6d5df0"      # 以太紫
-    ACCENT_DARK = "#5a4bd8"
-    ACCENT_SOFT = "#ece9ff"  # 选中胶囊底
-    TEAL = "#0fb5a3"
-    DANGER = "#e5484d"
-    R_CARD = 12
+    """Design tokens：暖中性阶梯 + 唯一草绿点缀（unslop color pass）。"""
+    BG = "#f7f4ee"
+    SIDEBAR = "#f1ece2"
+    CARD = "#fdfbf7"
+    RAISED = "#efe9df"
+    BORDER = "#e3ddd0"
+    TEXT = "#1f1b16"
+    MUTED = "#5e554a"
+    FAINT = "#7b7266"
+    ACCENT = "#3e8c46"
+    ACCENT_DARK = "#2f6f37"
+    ACCENT_SOFT = "#e7efe4"
+    ACCENT_SOFT_DARK = "#26382b"
+    DANGER = "#b4553f"
+    R_CARD = 0
     R_CTRL = 8
-    # 深色模式
-    D_BG = "#10121e"
-    D_SIDEBAR = "#14172a"
-    D_CARD = "#1a1e33"
-    D_BORDER = "#262b47"
-    D_TEXT = "#eef0ff"
-    D_MUTED = "#9aa3c7"
+    D_BG = "#161513"
+    D_SIDEBAR = "#12110f"
+    D_CARD = "#1c1a18"
+    D_RAISED = "#262421"
+    D_BORDER = "rgba(239,233,222,0.14)"
+    D_TEXT = "#efe9de"
+    D_MUTED = "#aaa398"
+    D_FAINT = "#8a847a"
+
+
+# 点缀色固定为草方块绿；旧配置里的其它颜色读到时统一迁移。
+ACCENT_PRESETS_QT = {
+    "草方块绿": ("#3e8c46", "#2f6f37", "#e7efe4", "#26382b"),
+}
+
+
+def apply_accent(hex_color: str) -> str:
+    """把点缀色固定为草方块绿，忽略旧配置颜色。返回生效色。"""
+    color = str(hex_color or "").strip().lower()
+    for accent, dark, soft, soft_dark in ACCENT_PRESETS_QT.values():
+        if color == accent:
+            T.ACCENT, T.ACCENT_DARK = accent, dark
+            T.ACCENT_SOFT, T.ACCENT_SOFT_DARK = soft, soft_dark
+            return accent
+    accent, dark, soft, soft_dark = ACCENT_PRESETS_QT["草方块绿"]
+    T.ACCENT, T.ACCENT_DARK = accent, dark
+    T.ACCENT_SOFT, T.ACCENT_SOFT_DARK = soft, soft_dark
+    return accent
 
 
 def _qss(dark: bool = False) -> str:
     bg = T.D_BG if dark else T.BG
-    side = T.D_SIDEBAR if dark else T.SIDEBAR
+    sidebar = T.D_SIDEBAR if dark else T.SIDEBAR
     card = T.D_CARD if dark else T.CARD
+    raised = T.D_RAISED if dark else T.RAISED
     border = T.D_BORDER if dark else T.BORDER
     text = T.D_TEXT if dark else T.TEXT
     muted = T.D_MUTED if dark else T.MUTED
-    field = "#12152a" if dark else "#ffffff"
-    hover = "#232848" if dark else "#eef0fa"
+    faint = T.D_FAINT if dark else T.FAINT
+    hover = raised
+    soft = "rgba(110,196,96,0.16)" if dark else T.ACCENT_SOFT
+    primary_bg = T.D_TEXT if dark else T.TEXT
+    primary_fg = "#161513" if dark else T.BG
     return f"""
-    QWidget {{ color: {text}; font-size: 13px; }}
-    QMainWindow, #Root {{ background: {bg}; }}
-    #Sidebar {{ background: {side}; border-right: 1px solid {border}; }}
-    #TopBar {{ background: transparent; }}
-    QLabel#PageTitle {{ font-size: 22px; font-weight: 700; color: {text}; }}
-    QLabel#PageSub {{ font-size: 12px; color: {muted}; }}
-    QLabel#CardTitle {{ font-size: 15px; font-weight: 700; color: {text}; }}
+    QWidget {{ color: {text}; font-size: 14px; background: transparent; }}
+    QMainWindow {{ background: {bg}; }}
+    #Root, #TopBar, #PageContainer {{ background: {bg}; }}
+    #Sidebar {{ background: {sidebar}; border-right: 1px solid {border}; }}
+    QLabel#PageTitle {{ font-size: 28px; font-weight: 600; color: {text}; }}
+    QLabel#PageSub {{ font-size: 13px; color: {muted}; }}
+    QLabel#ContextLabel {{ font-size: 13px; color: {muted}; }}
+    QLabel#CardTitle {{ font-size: 15px; font-weight: 600; color: {text}; }}
+    QLabel#SectionLabel {{ font-size: 13px; font-weight: 600; color: {muted}; }}
     QLabel#Muted {{ color: {muted}; font-size: 12px; }}
     QLabel#FieldLabel {{ color: {muted}; font-size: 12px; font-weight: 600; }}
-    QLabel#StatNum {{ font-size: 24px; font-weight: 800; color: {text}; }}
+    QLabel#StatNum {{ font-size: 15px; font-weight: 600; color: {text}; }}
     QLabel#StatLab {{ font-size: 12px; color: {muted}; }}
-    QFrame#Card {{ background: {card}; border: 1px solid {border};
-                   border-radius: {T.R_CARD}px; }}
-    QPushButton {{ background: {card}; color: {text};
-                   border: 1px solid {border}; border-radius: {T.R_CTRL}px;
+    QFrame#Card {{ background: transparent; border: none;
+                   border-top: 1px solid {border}; border-radius: 0; }}
+    QFrame#Hairline {{ background: {border}; border: none; max-height: 1px; }}
+    QPushButton {{ background: transparent; color: {text};
+                   border: 1px solid {border}; border-radius: 8px;
                    padding: 8px 16px; font-size: 13px; }}
-    QPushButton:hover {{ background: {hover}; border-color: #c9cdea; }}
-    QPushButton:pressed {{ background: {T.ACCENT_SOFT}; }}
-    QPushButton:disabled {{ color: {T.FAINT}; background: {hover}; }}
-    QPushButton#Primary {{ background: {T.ACCENT}; color: #ffffff;
-                           border: none; font-weight: 700; padding: 10px 22px; }}
-    QPushButton#Primary:hover {{ background: {T.ACCENT_DARK}; }}
-    QPushButton#Primary:disabled {{ background: #b9b2e8; color: #ffffff; }}
+    QPushButton:hover {{ background: {hover}; }}
+    QPushButton:pressed {{ background: {soft}; }}
+    QPushButton:focus {{ border-color: {T.ACCENT}; }}
+    QPushButton:disabled {{ color: {faint}; background: transparent; }}
+    QPushButton#Primary {{ background: {primary_bg}; color: {primary_fg};
+                           border: 1px solid {primary_bg};
+                           font-weight: 600; padding: 8px 20px; }}
+    QPushButton#Primary:hover {{ background: {primary_bg}; }}
+    QPushButton#Primary:focus {{ border-color: {T.ACCENT}; }}
+    QPushButton#Primary:disabled {{ background: {hover}; color: {faint};
+                                    border-color: {border}; }}
     QPushButton#Danger {{ color: {T.DANGER}; }}
-    QPushButton#Danger:hover {{ background: #fdecec; border-color: #f5c6c8; }}
-    QPushButton#Ghost {{ background: transparent; border: none; color: {muted};
-                         padding: 6px 10px; }}
-    QPushButton#Ghost:hover {{ color: {T.ACCENT}; background: {hover}; }}
+    QPushButton#Danger:hover {{ background: rgba(180,85,63,0.10);
+                                border-color: {T.DANGER}; }}
+    QPushButton#Ghost, QPushButton#Link {{ background: transparent;
+        border: none; color: {muted}; padding: 4px 8px; text-align: left; }}
+    QPushButton#Ghost:hover, QPushButton#Link:hover {{ color: {text};
+        background: transparent; text-decoration: underline; }}
+    QPushButton#Ghost:focus, QPushButton#Link:focus {{ color: {text}; }}
     QLineEdit, QComboBox, QSpinBox {{
-        background: {field}; color: {text}; border: 1px solid {border};
-        border-radius: {T.R_CTRL}px; padding: 8px 12px; font-size: 13px;
-        selection-background-color: {T.ACCENT_SOFT}; }}
+        background: {card}; color: {text};
+        border: 1px solid {border}; border-radius: 8px;
+        padding: 8px 12px; font-size: 13px;
+        selection-background-color: {soft}; }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
         border: 1px solid {T.ACCENT}; }}
     QComboBox::drop-down {{ border: none; width: 28px; }}
-    QComboBox QAbstractItemView {{ background: {card}; color: {text};
-        border: 1px solid {border}; border-radius: 10px; padding: 6px;
-        selection-background-color: {T.ACCENT_SOFT};
-        selection-color: {T.ACCENT_DARK}; outline: none; }}
+    QComboBox QAbstractItemView {{ background: {card};
+        color: {text}; border: 1px solid {border}; border-radius: 8px;
+        padding: 4px; selection-background-color: {soft};
+        selection-color: {text}; outline: none; }}
     QCheckBox {{ spacing: 8px; color: {text}; }}
-    QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px;
-        border: 1px solid {border}; background: {field}; }}
+    QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px;
+        border: 1px solid {faint}; background: transparent; }}
     QCheckBox::indicator:checked {{ background: {T.ACCENT};
         border-color: {T.ACCENT}; }}
     QListWidget {{ background: transparent; border: none; outline: none; }}
-    QListWidget::item {{ padding: 9px 12px; border-radius: 10px;
-                         color: {text}; }}
+    QListWidget::item {{ padding: 8px; border: none;
+        border-bottom: 1px solid {border}; color: {text}; }}
     QListWidget::item:hover {{ background: {hover}; }}
-    QListWidget::item:selected {{ background: {T.ACCENT_SOFT};
-                                  color: {T.ACCENT_DARK}; font-weight: 600; }}
-    QPlainTextEdit {{ background: {"#12152a" if dark else "#f4f5fa"};
-        color: {text}; border: 1px solid {border}; border-radius: 12px;
-        padding: 10px;
+    QListWidget::item:selected {{ background: {soft}; color: {text};
+                                  font-weight: 600; }}
+    QPlainTextEdit {{ background: {card}; color: {text};
+        border: 1px solid {border}; border-radius: 8px; padding: 8px 12px;
         font-family: "Cascadia Code", "Consolas", "DejaVu Sans Mono", monospace;
         font-size: 12px; }}
-    QPlainTextEdit#LogView {{ background: #171a2e; color: #c9d4ff;
-                              border: none; }}
-    QProgressBar {{ background: {hover}; border: none; border-radius: 5px;
-                    height: 8px; text-align: center; color: transparent; }}
-    QProgressBar::chunk {{ border-radius: 5px;
-        background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 {T.ACCENT}, stop:1 {T.TEAL}); }}
-    QSlider::groove:horizontal {{ height: 6px; border-radius: 3px;
-                                  background: {hover}; }}
-    QSlider::sub-page:horizontal {{ height: 6px; border-radius: 3px;
-        background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 {T.ACCENT}, stop:1 {T.TEAL}); }}
-    QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0;
-        border-radius: 9px; background: #ffffff;
-        border: 2px solid {T.ACCENT}; }}
+    QPlainTextEdit#LogView {{ background: #12110f;
+                              color: #efe9de; border: none; }}
+    QProgressBar {{ background: {hover}; border: none; border-radius: 2px;
+                    height: 4px; text-align: center; color: transparent; }}
+    QProgressBar::chunk {{ border-radius: 2px; background: {T.ACCENT}; }}
+    QSlider::groove:horizontal {{ height: 4px; background: {border}; }}
+    QSlider::sub-page:horizontal {{ height: 4px; background: {T.ACCENT}; }}
+    QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0;
+        border-radius: 8px; background: {primary_bg};
+        border: 1px solid {border}; }}
     QScrollArea {{ border: none; background: transparent; }}
     QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-    QScrollBar::handle:vertical {{ background: #c6cbdf; border-radius: 4px;
+    QScrollBar::handle:vertical {{ background: {faint}; border-radius: 4px;
                                    min-height: 36px; }}
-    QScrollBar::handle:vertical:hover {{ background: #a9b0cc; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
         height: 0; }}
-    QToolTip {{ background: {text}; color: #ffffff; border: none;
-                border-radius: 6px; padding: 5px 9px; font-size: 12px; }}
+    QToolTip {{ background: {text}; color: {bg}; border: none;
+                border-radius: 4px; padding: 4px 8px; font-size: 12px; }}
     """
 
-
-def _font(size: int = 13, bold: bool = False) -> "QFont":
+def _font(size: int = 13, bold: bool = False, serif: bool = False,
+          tracking: float = 0) -> "QFont":
     f = QFont()
-    f.setFamilies(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC",
-                   "Segoe UI", "sans-serif"])
+    if serif:
+        f.setFamilies(["Georgia", "Noto Serif SC", "Songti SC",
+                       "SimSun", "serif"])
+    else:
+        f.setFamilies(["Noto Sans SC", "Microsoft YaHei UI", "PingFang SC",
+                       "Segoe UI", "sans-serif"])
     f.setPixelSize(size)
     f.setBold(bold)
+    if tracking:
+        f.setLetterSpacing(QFont.AbsoluteSpacing, tracking)
     return f
 
 
-def _shadow(widget, blur: int = 28, dy: int = 8, alpha: int = 26) -> None:
-    eff = QGraphicsDropShadowEffect(widget)
-    eff.setBlurRadius(blur)
-    eff.setOffset(0, dy)
-    eff.setColor(QColor(38, 42, 92, alpha))
-    widget.setGraphicsEffect(eff)
+def _shadow(widget, blur: int = 14, dy: int = 2, alpha: int = 18) -> None:
+    """不用卡片阴影；保留空实现兼容旧调用。"""
+    widget.setGraphicsEffect(None)
 
 
 # ---------------------------------------------------------------- 自定义绘制
-class LogoWidget(QWidget):
-    """以太星芒 Logo：紫→青渐变菱形 + 星芒，抗锯齿绘制。"""
+def _grass_pixmap(size: int = 32, night: bool = False) -> "QPixmap":
+    """程序绘制的平面草方块（16x16 像素放大，nearest 质感）。"""
+    img = QImage(16, 16, QImage.Format_ARGB32)
+    rnd = random.Random(3)
+    for y in range(16):
+        for x in range(16):
+            if y < 4 or (y < 6 and rnd.random() < .5):
+                c = "#2c5430" if night else "#60a84a"
+                if rnd.random() < .3:
+                    c = "#224226" if night else "#4e8e3c"
+            else:
+                c = "#34281e" if night else "#7a5a3e"
+                if rnd.random() < .3:
+                    c = "#2a2018" if night else "#664a32"
+            img.setPixelColor(x, y, QColor(c))
+    return QPixmap.fromImage(img).scaled(
+        size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
 
-    def __init__(self, size: int = 38, parent=None):
+
+class LogoWidget(QWidget):
+    """草方块 Logo：平面像素方块，不发光。"""
+
+    def __init__(self, size: int = 28, parent=None):
         super().__init__(parent)
+        self._size = size
+        self._dark = False
         self.setFixedSize(size, size)
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
 
     def paintEvent(self, _ev):  # noqa: N802
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        s = self.width()
-        grad = QLinearGradient(0, 0, s, s)
-        grad.setColorAt(0, QColor("#7c5cff"))
-        grad.setColorAt(1, QColor("#12c2b2"))
-        path = QPainterPath()
-        cx = cy = s / 2
-        r = s * 0.46
-        for i, (dx, dy) in enumerate([(0, -1), (1, 0), (0, 1), (-1, 0)]):
-            x, y = cx + dx * r, cy + dy * r
-            (path.moveTo if i == 0 else path.lineTo)(x, y)
-        path.closeSubpath()
-        p.fillPath(path, QBrush(grad))
-        # 内星芒
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 235))
-        star = QPainterPath()
-        R, r2 = s * 0.20, s * 0.055
-        for i in range(8):
-            ang = math.pi / 2 + i * math.pi / 4
-            rad = R if i % 2 == 0 else r2
-            x, y = cx + rad * math.cos(ang), cy - rad * math.sin(ang)
-            (star.moveTo if i == 0 else star.lineTo)(x, y)
-        star.closeSubpath()
-        p.drawPath(star)
+        p.drawPixmap(0, 0, _grass_pixmap(self._size, self._dark))
         p.end()
 
+
+class AvatarWidget(QWidget):
+    """像素皮肤头像（程序绘制的简单 Steve 式面孔）。"""
+
+    _ROWS = ["hhhhhhhh", "hhhhhhhh", "hssssssh", "ssssssss",
+             "swbbwbbs", "ssssssss", "ssnnnnss", "ssmmmmss"]
+    _PAL = {"h": "#3a2a1c", "s": "#c6986e", "w": "#f5f5f5",
+            "b": "#544aa0", "n": "#ac805c", "m": "#96684e"}
+
+    def __init__(self, size: int = 34, parent=None):
+        super().__init__(parent)
+        self._size = size
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, _ev):  # noqa: N802
+        img = QImage(8, 8, QImage.Format_RGB32)
+        for y, row in enumerate(self._ROWS):
+            for x, ch in enumerate(row):
+                img.setPixelColor(x, y, QColor(self._PAL[ch]))
+        p = QPainter(self)
+        p.drawPixmap(0, 0, QPixmap.fromImage(img).scaled(
+            self._size, self._size, Qt.IgnoreAspectRatio,
+            Qt.FastTransformation))
+        p.end()
 
 class IconWidget(QWidget):
     """极简线条图标（1.8px 圆头描边），避免廉价 Unicode 符号感。"""
 
-    def __init__(self, kind: str, color: str = "#7a8099", size: int = 19,
+    def __init__(self, kind: str, color: str = "#666c75", size: int = 18,
                  parent=None):
         super().__init__(parent)
         self.kind = kind
@@ -366,114 +429,213 @@ class IconWidget(QWidget):
         p.end()
 
 
-class HeroBanner(QWidget):
-    """首页 Hero：深空渐变 + 星点 + 星球辉光 + 山峦剪影（程序绘制）。"""
+def _pixel_scene(pw: int, ph: int, night: bool = False,
+                 seed: int = 7) -> "QImage":
+    """程序绘制的方块地层剖面（山峦/草地/湖/树），浅深两版共用。"""
+    rnd = random.Random(seed)
+    img = QImage(pw, ph, QImage.Format_RGB32)
+    horizon = int(ph * 0.62)
+    sky_top = (16, 20, 38) if night else (168, 205, 228)
+    sky_bot = (44, 52, 84) if night else (226, 238, 240)
+    for y in range(ph):
+        if y < horizon:
+            t = min(y / max(horizon, 1), 1)
+            c = tuple(int(sky_top[i] + (sky_bot[i] - sky_top[i]) * t)
+                      for i in range(3))
+        else:
+            c = (60, 46, 32) if night else (110, 82, 56)
+        for x in range(pw):
+            img.setPixelColor(x, y, QColor(*c))
+    if night:
+        for _ in range(pw * ph // 90):
+            img.setPixelColor(rnd.randrange(pw),
+                              rnd.randrange(int(ph * 0.45)),
+                              QColor(220, 224, 235))
+        mx, my, mr = int(pw * .78), int(ph * .14), max(3, pw // 26)
+        for dy in range(-mr, mr + 1):
+            for dx in range(-mr, mr + 1):
+                if dx * dx + dy * dy <= mr * mr and \
+                        0 <= mx + dx < pw and 0 <= my + dy < ph:
+                    img.setPixelColor(mx + dx, my + dy,
+                                      QColor(232, 230, 218))
+    else:
+        sx, sy, sr = int(pw * .8), int(ph * .16), max(3, pw // 30)
+        for dy in range(-sr, sr + 1):
+            for dx in range(-sr, sr + 1):
+                if 0 <= sx + dx < pw and 0 <= sy + dy < ph:
+                    img.setPixelColor(sx + dx, sy + dy,
+                                      QColor(248, 220, 130))
+        for cx, cy, cw in [(pw * .12, ph * .12, pw * .2),
+                           (pw * .45, ph * .08, pw * .26),
+                           (pw * .62, ph * .22, pw * .16)]:
+            for dy in range(3):
+                for dx in range(int(cw)):
+                    if dy == 0 and (dx < 2 or dx > cw - 3):
+                        continue
+                    img.setPixelColor(int(cx) + dx, int(cy) + dy,
+                                      QColor(246, 248, 249))
+    for layer, (base, amp, col) in enumerate([
+            (horizon - ph * .16, ph * .13,
+             (52, 62, 92) if night else (140, 168, 178)),
+            (horizon - ph * .05, ph * .10,
+             (36, 48, 66) if night else (104, 142, 128))]):
+        heights, h = [], base
+        for _x in range(pw):
+            h += rnd.uniform(-1.6, 1.6)
+            h = max(base - amp, min(base + amp * .4, h))
+            heights.append(h)
+        for _ in range(2):
+            heights = [(heights[max(0, i - 1)] + heights[i] * 2 +
+                        heights[min(pw - 1, i + 1)]) / 4
+                       for i in range(pw)]
+        for x in range(pw):
+            for y in range(int(heights[x]), horizon + 2):
+                snow = (not night and layer == 0 and y < heights[x] + 2)
+                img.setPixelColor(x, y, QColor(238, 242, 244) if snow
+                                  else QColor(*col))
+    ground, g = [], horizon
+    for _x in range(pw):
+        g += rnd.uniform(-.9, .9)
+        g = max(horizon - ph * .06, min(horizon + ph * .1, g))
+        ground.append(g)
+    for _ in range(2):
+        ground = [(ground[max(0, i - 1)] + ground[i] * 2 +
+                   ground[min(pw - 1, i + 1)]) / 4 for i in range(pw)]
+    grass = (44, 84, 48) if night else (96, 168, 74)
+    grass_d = (34, 66, 38) if night else (78, 142, 60)
+    dirt = (52, 40, 30) if night else (122, 90, 62)
+    dirt_d = (42, 32, 24) if night else (102, 74, 50)
+    stone = (58, 58, 62) if night else (128, 128, 130)
+    for x in range(pw):
+        gy = int(ground[x])
+        for y in range(gy, ph):
+            depth = y - gy
+            if depth < 2:
+                c = grass if rnd.random() < .75 else grass_d
+            elif depth < ph * .16:
+                c = dirt if rnd.random() < .8 else dirt_d
+            else:
+                c = stone if rnd.random() < .85 else dirt_d
+            img.setPixelColor(x, y, QColor(*c))
+    pond_x0, pond_x1 = int(pw * .58), int(pw * .82)
+    pond_y = int(max(ground[pond_x0:pond_x1])) + 1
+    water = (38, 62, 96) if night else (92, 156, 196)
+    water_l = (70, 98, 132) if night else (140, 196, 222)
+    for x in range(pond_x0, pond_x1):
+        for y in range(pond_y, min(ph, pond_y + 3)):
+            img.setPixelColor(x, y, QColor(*(water_l if (x + y) % 7 == 0
+                                             else water)))
+    leaf = (30, 62, 36) if night else (62, 128, 56)
+    leaf_l = (42, 82, 46) if night else (84, 156, 70)
+    trunk = (44, 34, 24) if night else (96, 72, 48)
+    for tx in [pw * .08, pw * .2, pw * .34, pw * .48, pw * .9]:
+        tx = int(tx)
+        ty = int(ground[tx])
+        th = max(4, ph // 9)
+        for y in range(ty - th, ty):
+            img.setPixelColor(tx, y, QColor(*trunk))
+        r = max(2, pw // 40)
+        for dy in range(-r - 2, r):
+            for dx in range(-r, r + 1):
+                if abs(dx) == r and dy < -r:
+                    continue
+                x, y = tx + dx, ty - th + dy
+                if 0 <= x < pw and 0 <= y < ph:
+                    img.setPixelColor(x, y, QColor(
+                        *(leaf_l if rnd.random() < .35 else leaf)))
+    if not night:
+        for _ in range(pw // 2):
+            x = rnd.randrange(pw)
+            y = int(ground[x]) - 1
+            if 0 <= y < ph:
+                img.setPixelColor(x, y, QColor(*rnd.choice(
+                    [(232, 200, 90), (226, 130, 140), (240, 240, 235),
+                     grass_d])))
+    return img
+
+
+class RootWidget(QWidget):
+    """窗口底：纯暖中性色。颜色只留在主页的地层剖面里。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(196)
-        rng = random.Random(20261214)
-        self._stars = [(rng.random(), rng.random() * 0.75,
-                        rng.uniform(0.7, 2.1), rng.uniform(90, 255))
-                       for _ in range(150)]
+        self._dark = False
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
 
     def paintEvent(self, _ev):  # noqa: N802
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        clip = QPainterPath()
-        clip.addRoundedRect(0, 0, w, h, 20, 20)
-        p.setClipPath(clip)
-        grad = QLinearGradient(0, 0, w, h)
-        grad.setColorAt(0, QColor("#171038"))
-        grad.setColorAt(0.45, QColor("#3b2385"))
-        grad.setColorAt(0.8, QColor("#155e75"))
-        grad.setColorAt(1, QColor("#0b3b4a"))
-        p.fillRect(0, 0, w, h, QBrush(grad))
-        # 星云辉光
-        for cx, cy, r, col in [(0.78, 0.1, 0.55, (124, 92, 255, 70)),
-                               (0.15, 0.9, 0.5, (18, 194, 178, 46)),
-                               (0.55, 0.35, 0.35, (90, 140, 255, 40))]:
-            rg = QRadialGradient(w * cx, h * cy, w * r)
-            rg.setColorAt(0, QColor(*col))
-            rg.setColorAt(1, QColor(col[0], col[1], col[2], 0))
-            p.fillRect(0, 0, w, h, QBrush(rg))
-        # 星点
-        p.setPen(Qt.NoPen)
-        for x, y, r, a in self._stars:
-            p.setBrush(QColor(255, 255, 255, int(a)))
-            p.drawEllipse(x * w, y * h, r, r)
-        # 星球（右上）
-        px, py, pr = w * 0.865, h * 0.34, min(w, h) * 0.30
-        glow = QRadialGradient(px, py, pr * 1.9)
-        glow.setColorAt(0, QColor(160, 140, 255, 90))
-        glow.setColorAt(1, QColor(160, 140, 255, 0))
-        p.fillRect(0, 0, w, h, QBrush(glow))
-        pg = QRadialGradient(px - pr * 0.35, py - pr * 0.4, pr * 1.6)
-        pg.setColorAt(0, QColor("#cdbfff"))
-        pg.setColorAt(0.45, QColor("#7c5cff"))
-        pg.setColorAt(1, QColor("#241257"))
-        p.setBrush(QBrush(pg))
-        p.drawEllipse(px - pr, py - pr, pr * 2, pr * 2)
-        # 星环
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(140, 240, 225, 170), 2.4))
-        p.save()
-        p.translate(px, py)
-        p.rotate(-16)
-        p.drawEllipse(-pr * 1.55, -pr * 0.34, pr * 3.1, pr * 0.68)
-        p.restore()
-        # 山峦剪影（两层）
-        for base, col, seed in [(0.86, QColor(23, 16, 56, 150), 7),
-                                (0.96, QColor(13, 9, 36, 215), 13)]:
-            rng = random.Random(seed)
-            path = QPainterPath()
-            path.moveTo(0, h)
-            x = 0.0
-            while x < w:
-                x += w * rng.uniform(0.05, 0.11)
-                y = h * (base - rng.uniform(0, 0.16))
-                path.lineTo(min(x, w), y)
-            path.lineTo(w, h)
-            path.closeSubpath()
-            p.setPen(Qt.NoPen)
-            p.fillPath(path, QBrush(col))
+        p.fillRect(self.rect(), QColor(T.D_BG if self._dark else T.BG))
+        p.end()
+
+class PixelSceneWidget(QWidget):
+    """主页唯一的色彩时刻：带框地层剖面，浅色白天 / 深色夜晚。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._dark = False
+        self._scenes = {}
+        self.setMinimumHeight(168)
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
+
+    def paintEvent(self, _ev):  # noqa: N802
+        if self._dark not in self._scenes:
+            self._scenes[self._dark] = _pixel_scene(
+                152, 100, night=self._dark, seed=7)
+        p = QPainter(self)
+        outer = self.rect().adjusted(0, 0, -1, -1)
+        p.fillRect(outer, QColor(T.D_CARD if self._dark else T.CARD))
+        p.setPen(QPen(QColor(T.D_BORDER if self._dark else T.BORDER), 1))
+        p.drawRect(outer)
+        inner = outer.adjusted(12, 12, -12, -12)
+        p.drawImage(inner, self._scenes[self._dark])
+        p.setPen(QPen(QColor("#3a372f" if self._dark else "#c8c2b6"), 1))
+        p.drawRect(inner)
         p.end()
 
 
-class GradientButton(QPushButton):
-    """大胶囊渐变主按钮：悬停提亮动画（QPropertyAnimation 驱动）。"""
+# 旧名兼容
+PixelStrip = PixelSceneWidget
+
+class LaunchButton(QPushButton):
+    """启动按钮：墨色/暖白实底，悬停只变明度。"""
 
     def __init__(self, text: str, parent=None):
         super().__init__(text, parent)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumHeight(54)
-        self._hover = 0.0
-        self._anim = QPropertyAnimation(self, b"hoverF", self)
-        self._anim.setDuration(180)
+        self.setMinimumHeight(52)
+        self.setMinimumWidth(288)
+        self._dark = False
+        self._hover_t = 0.0
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(160)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
-        self.setStyleSheet("QPushButton{background:transparent;border:none;"
-                           "color:white;font-size:16px;font-weight:700;}")
+        self._anim.valueChanged.connect(self._on_hover_value)
+        self.setStyleSheet("QPushButton{background:transparent;border:none;}")
 
-    def get_hover(self):
-        return self._hover
-
-    def set_hover(self, v):
-        self._hover = float(v)
+    def _on_hover_value(self, value) -> None:
+        self._hover_t = float(value)
         self.update()
 
-    hoverF = Property(float, get_hover, set_hover)
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
 
     def enterEvent(self, ev):  # noqa: N802
         self._anim.stop()
-        self._anim.setStartValue(self._hover)
+        self._anim.setStartValue(self._hover_t)
         self._anim.setEndValue(1.0)
         self._anim.start()
         super().enterEvent(ev)
 
     def leaveEvent(self, ev):  # noqa: N802
         self._anim.stop()
-        self._anim.setStartValue(self._hover)
+        self._anim.setStartValue(self._hover_t)
         self._anim.setEndValue(0.0)
         self._anim.start()
         super().leaveEvent(ev)
@@ -481,46 +643,56 @@ class GradientButton(QPushButton):
     def paintEvent(self, _ev):  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        rect = self.rect().adjusted(1, 3, -1, -3)
-        # 阴影
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(109, 93, 246, 60 + int(40 * self._hover)))
-        p.drawRoundedRect(rect.adjusted(0, 4, 0, 4), h / 2, h / 2)
-        grad = QLinearGradient(0, 0, w, 0)
-        c1 = QColor("#6d5df6").lighter(100 + int(14 * self._hover))
-        c2 = QColor("#0fb5a3").lighter(100 + int(14 * self._hover))
+        rect = self.rect().adjusted(0, 1, -1, -1)
         if not self.isEnabled():
-            c1, c2 = QColor("#b9b2e8"), QColor("#9fd8d2")
-        grad.setColorAt(0, c1)
-        grad.setColorAt(1, c2)
-        p.setBrush(QBrush(grad))
-        p.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
-        p.setPen(QColor("#ffffff"))
+            base = QColor(255, 255, 255, 36) if self._dark \
+                else QColor(26, 26, 24, 36)
+            fg = QColor(T.D_FAINT if self._dark else T.FAINT)
+        else:
+            base = QColor(T.D_TEXT) if self._dark else QColor(T.TEXT)
+            if self._hover_t:
+                base = base.lighter(100 + int(14 * self._hover_t)) \
+                    if not self._dark else base.darker(
+                        100 + int(8 * self._hover_t))
+            if self.isDown():
+                rect = rect.adjusted(0, 1, 0, 1)
+            fg = QColor("#161513") if self._dark else QColor(T.BG)
+        p.setPen(QPen(QColor(T.ACCENT), 2) if self.hasFocus()
+                 else Qt.NoPen)
+        p.setBrush(base)
+        p.drawRoundedRect(rect, 10, 10)
+        p.setPen(fg)
         p.setFont(_font(16, bold=True))
-        p.drawText(rect, Qt.AlignCenter, self.text())
+        p.drawText(rect.adjusted(24, 0, -56, 0),
+                   Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.setFont(_font(18))
+        p.drawText(rect.adjusted(0, 0, -24, 0),
+                   Qt.AlignVCenter | Qt.AlignRight, "→")
         p.end()
 
 
+# 旧名兼容
+GradientButton = LaunchButton
+
+
 class NavButton(QWidget):
-    """侧栏导航项：图标+文字，选中胶囊高亮，悬停淡底。"""
+    """侧栏导航项：纯文字，选中为一档表面色 + 左侧草绿短线。"""
     clicked = Signal(str)
 
-    def __init__(self, key: str, icon: str, text: str, parent=None):
+    def __init__(self, key: str, icon: str, text: str, parent=None,
+                 index: int = 1):
         super().__init__(parent)
         self.key = key
         self._dark = False
         self._selected = False
         self._hover = False
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(40)
+        self.setFixedHeight(36)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 0, 10, 0)
-        lay.setSpacing(11)
-        self.icon = IconWidget(icon)
+        lay.setContentsMargins(12, 0, 12, 0)
+        lay.setSpacing(8)
         self.label = QLabel(text)
-        self.label.setFont(_font(13))
-        lay.addWidget(self.icon)
+        self.label.setFont(_font(14))
         lay.addWidget(self.label)
         lay.addStretch(1)
 
@@ -530,14 +702,11 @@ class NavButton(QWidget):
 
     def set_selected(self, on: bool) -> None:
         self._selected = on
-        self.label.setFont(_font(13, bold=on))
-        normal = T.D_TEXT if self._dark else T.TEXT
-        selected = "#c9c2ff" if self._dark else T.ACCENT_DARK
+        text = T.D_TEXT if self._dark else T.TEXT
+        muted = T.D_MUTED if self._dark else T.MUTED
+        self.label.setFont(_font(14, bold=on))
         self.label.setStyleSheet(
-            f"color:{selected if on else normal};background:transparent;"
-            "font-size:13px;" + ("font-weight:700;" if on else ""))
-        self.icon.set_color("#a99bff" if on else
-                            (T.D_MUTED if self._dark else T.MUTED))
+            f"color:{text if on else muted};background:transparent;")
         self.update()
 
     def enterEvent(self, ev):  # noqa: N802
@@ -556,29 +725,30 @@ class NavButton(QWidget):
     def paintEvent(self, _ev):  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if self._selected or self._hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.D_RAISED if self._dark else T.RAISED)
+                       if self._selected else
+                       QColor(255, 255, 255, 14) if self._dark
+                       else QColor(31, 27, 22, 12))
+            p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
         if self._selected:
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#2a2f52" if self._dark else T.ACCENT_SOFT))
-            p.drawRoundedRect(self.rect().adjusted(0, 1, 0, -1), 11, 11)
             p.setBrush(QColor(T.ACCENT))
-            p.drawRoundedRect(0, 11, 3, self.height() - 22, 1.5, 1.5)
-        elif self._hover:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#232848" if self._dark else "#e9ecf7"))
-            p.drawRoundedRect(self.rect().adjusted(0, 1, 0, -1), 11, 11)
+            p.drawRect(0, 10, 2, 16)
         p.end()
-
 
 # ---------------------------------------------------------------- 基础控件
 def _label(text: str, style: str = "", size: int = 13, bold: bool = False,
-           color: str = "") -> "QLabel":
+           color: str = "", serif: bool = False,
+           tracking: float = 0) -> "QLabel":
     lab = QLabel(text)
     if style:
         lab.setObjectName(style)
-    lab.setFont(_font(size, bold))
+    lab.setFont(_font(size, bold, serif=serif, tracking=tracking))
     css = f"font-size:{size}px;background:transparent;"
     if bold:
-        css += "font-weight:700;"
+        css += "font-weight:600;"
     if color:
         css += f"color:{color};"
     lab.setStyleSheet(css)
@@ -597,13 +767,23 @@ def _btn(text: str, kind: str = "", on_click=None) -> "QPushButton":
     return b
 
 
-def _card(title: str = "", subtitle: str = "") -> tuple:
-    """返回 (card, content_layout)。白卡片+柔和阴影+标题行。"""
+def _section_label(number: str, title: str) -> "QHBoxLayout":
+    """区块标题：只写名称，不再用装饰编号（number 保留兼容旧调用）。"""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(8)
+    row.addWidget(_label(title, "SectionLabel", 13, True))
+    row.addStretch(1)
+    return row
+
+
+def _card(title: str = "", subtitle: str = "",
+          index: str = "") -> tuple:
+    """返回 (section, content_layout)：透明区块 + 顶部发丝线。"""
     card = QFrame()
     card.setObjectName("Card")
-    _shadow(card)
     lay = QVBoxLayout(card)
-    lay.setContentsMargins(20, 18, 20, 18)
+    lay.setContentsMargins(0, 16, 0, 8)
     lay.setSpacing(12)
     if title:
         lay.addWidget(_label(title, "CardTitle", 15, True))
@@ -611,10 +791,9 @@ def _card(title: str = "", subtitle: str = "") -> tuple:
         lay.addWidget(_label(subtitle, "Muted", 12))
     return card, lay
 
-
 def _field(label_text: str, widget) -> "QVBoxLayout":
     lay = QVBoxLayout()
-    lay.setSpacing(6)
+    lay.setSpacing(4)
     lay.addWidget(_label(label_text, "FieldLabel", 12, True))
     if isinstance(widget, (QVBoxLayout, QHBoxLayout)):
         lay.addLayout(widget)
@@ -636,10 +815,8 @@ def _row(*widgets, spacing: int = 8, stretch_last: bool = False) -> "QHBoxLayout
 
 def _empty_hint(text: str) -> "QLabel":
     lab = _label(text, "Muted", 12)
-    lab.setAlignment(Qt.AlignCenter)
-    lab.setMinimumHeight(72)
+    lab.setMinimumHeight(40)
     return lab
-
 
 class Worker(QThread):
     """后台任务：fn(log, progress) 在线程跑，结果/异常回主线程。"""
@@ -662,19 +839,19 @@ class Worker(QThread):
 
 
 class Segmented(QWidget):
-    """页内二级胶囊标签（PCL2 式）：选中 accent-soft 底。"""
+    """页内二级标签：纯文字 + 选中草绿下划线（无胶囊底）。"""
     changed = Signal(str)
 
     def __init__(self, items: list, parent=None):
         super().__init__(parent)
+        self._dark = False
         self._buttons = {}
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setSpacing(24)
         for key, text in items:
             b = QPushButton(text)
             b.setCursor(Qt.PointingHandCursor)
-            b.setFont(_font(13))
             b.clicked.connect(lambda _=False, k=key: self.select(k))
             self._buttons[key] = b
             lay.addWidget(b)
@@ -683,25 +860,34 @@ class Segmented(QWidget):
         if items:
             self.select(items[0][0], emit=False)
 
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        if self._current:
+            self.select(self._current, emit=False)
+
     def select(self, key: str, emit: bool = True) -> None:
         self._current = key
+        text = T.D_TEXT if self._dark else T.TEXT
+        muted = T.D_MUTED if self._dark else T.MUTED
         for k, b in self._buttons.items():
             if k == key:
+                b.setFont(_font(13, bold=True))
                 b.setStyleSheet(
-                    f"background:{T.ACCENT_SOFT};color:{T.ACCENT_DARK};"
-                    "border:none;border-radius:16px;padding:7px 18px;"
-                    "font-weight:700;")
+                    f"background:transparent;color:{text};border:none;"
+                    f"border-bottom:2px solid {T.ACCENT};"
+                    "border-radius:0;padding:8px 4px;")
             else:
+                b.setFont(_font(13))
                 b.setStyleSheet(
-                    f"background:transparent;color:{T.MUTED};border:none;"
-                    "border-radius:16px;padding:7px 18px;")
+                    f"background:transparent;color:{muted};border:none;"
+                    "border-bottom:2px solid transparent;"
+                    "border-radius:0;padding:8px 4px;")
         if emit:
             self.changed.emit(key)
 
     @property
     def current(self) -> str:
         return self._current
-
 
 class AetherCombo(QComboBox):
     """下拉框：自绘 chevron 箭头（QSS 原生箭头在部分平台不可见）。"""
@@ -725,7 +911,7 @@ class AetherCombo(QComboBox):
 class ListCard(QWidget):
     """通用列表卡：标题行+操作按钮行+列表+详情文本。"""
 
-    def __init__(self, title: str, parent=None, detail_height: int = 92):
+    def __init__(self, title: str, parent=None, detail_height: int = 76):
         super().__init__(parent)
         card, lay = _card(title)
         outer = QVBoxLayout(self)
@@ -736,13 +922,14 @@ class ListCard(QWidget):
         self.toolbar.addStretch(1)
         lay.addLayout(self.toolbar)
         self.list = QListWidget()
-        self.list.setMinimumHeight(110)
-        self.list.setMaximumHeight(280)
+        self.list.setMinimumHeight(96)
+        self.list.setMaximumHeight(176)
         lay.addWidget(self.list, 1)
         self.detail = QPlainTextEdit()
         self.detail.setReadOnly(True)
         self.detail.setMaximumHeight(detail_height)
-        self.detail.setPlaceholderText("详情 / 输出将显示在这里")
+        self.detail.setPlaceholderText("详情")
+        self.detail.hide()
         lay.addWidget(self.detail)
         self._items = []
 
@@ -765,6 +952,7 @@ class ListCard(QWidget):
 
     def show_text(self, text: str) -> None:
         self.detail.setPlainText(str(text))
+        self.detail.setVisible(bool(str(text).strip()))
 
 
 # ---------------------------------------------------------------- 主窗口
@@ -783,7 +971,7 @@ SECTIONS = [
                                       ("update", "更新 / 快捷方式")]),
 ]
 PAGE_TITLES = {
-    "home": ("主页", "选择版本，一键进入以太世界"),
+    "home": ("主页", "选择版本并启动游戏"),
     "launch": ("启动设置", "版本、加载器、内存与账号"),
     "modpack": ("整合包", "一键安装 Modrinth / CurseForge 整合包"),
     "mods": ("Mod / 资源包", "管理 Mod、资源包与光影，Modrinth 在线下载"),
@@ -810,13 +998,20 @@ class MainWindow(QMainWindow):
         self.profile = None
         self.manifest = None
         self._workers = []
-        self._dark = False  # 新界面默认浅色（学 PCL2），可切换
+        self._theme_mode = str(getattr(self.cfg, "theme_mode", "system")
+                               or "system").lower()
+        if self._theme_mode not in ("system", "light", "dark"):
+            self._theme_mode = "system"
+        self._dark = self._resolve_dark()
+        self.cfg.theme_accent = apply_accent(
+            getattr(self.cfg, "theme_accent", ""))
         self.setWindowTitle("Aetheris 启动器")
-        self.resize(1240, 800)
-        self.setMinimumSize(1040, 680)
+        self.resize(1280, 800)
+        self.setMinimumSize(1040, 660)
 
-        root = QWidget()
+        root = RootWidget()
         root.setObjectName("Root")
+        self.root_widget = root
         self.setCentralWidget(root)
         shell = QHBoxLayout(root)
         shell.setContentsMargins(0, 0, 0, 0)
@@ -834,98 +1029,187 @@ class MainWindow(QMainWindow):
         self.pages = {}
         self._segmented = {}
         self._sub_index = {}
+        self._inner_stacks = {}
+        self._headings = {}
         self._build_pages()
-        self.setStyleSheet(_qss(self._dark))
+        self._apply_theme()
         self.show_section("launch", "home")
+        # 跟随系统：系统深浅变化时实时切换
+        try:
+            hints = QApplication.instance().styleHints()
+            hints.colorSchemeChanged.connect(self._on_system_scheme)
+        except Exception:
+            pass
         self._refresh_versions_async()
         self._detect_java_async()
+
+    def _resolve_dark(self) -> bool:
+        if self._theme_mode == "dark":
+            return True
+        if self._theme_mode == "light":
+            return False
+        try:
+            scheme = QApplication.instance().styleHints().colorScheme()
+            return str(scheme).lower().endswith("dark")
+        except Exception:
+            return False
+
+    def _on_system_scheme(self, *_args) -> None:
+        if self._theme_mode == "system":
+            dark = self._resolve_dark()
+            if dark != self._dark:
+                self._dark = dark
+                self._apply_theme(animated=True)
 
     # ---------------- 外壳 ----------------
     def _build_sidebar(self) -> QWidget:
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setFixedWidth(216)
+        side.setFixedWidth(240)
         lay = QVBoxLayout(side)
-        lay.setContentsMargins(16, 20, 16, 16)
-        lay.setSpacing(4)
+        lay.setContentsMargins(24, 24, 16, 24)
+        lay.setSpacing(0)
         head = QHBoxLayout()
-        head.setSpacing(10)
-        head.addWidget(LogoWidget(36))
+        head.setSpacing(12)
+        self.logo_widget = LogoWidget(28)
+        head.addWidget(self.logo_widget)
         titles = QVBoxLayout()
         titles.setSpacing(0)
-        titles.addWidget(_label("Aetheris", "", 17, True))
-        titles.addWidget(_label(f"以太启动器 · v{__version__}", "Muted", 11))
+        titles.addWidget(_label("Aetheris", "", 18, True))
+        sub = _label("Minecraft 启动器", "Muted", 12)
+        sub.setWordWrap(False)
+        titles.addWidget(sub)
         head.addLayout(titles)
         head.addStretch(1)
         lay.addLayout(head)
-        lay.addSpacing(20)
+        lay.addSpacing(32)
         self._nav = {}
-        for key, icon, text, _subs in SECTIONS:
-            btn = NavButton(key, icon, text)
+        for i, (key, icon, text, _subs) in enumerate(SECTIONS, 1):
+            btn = NavButton(key, icon, text, index=i)
             btn.clicked.connect(lambda k: self.show_section(k))
             self._nav[key] = btn
             lay.addWidget(btn)
         lay.addStretch(1)
-        # 底部账号卡
-        acct = QFrame()
-        acct.setObjectName("Card")
+        line = QFrame()
+        line.setObjectName("Hairline")
+        line.setFixedHeight(1)
+        lay.addWidget(line)
+        lay.addSpacing(16)
+        acct = QWidget()
         alay = QHBoxLayout(acct)
-        alay.setContentsMargins(12, 10, 12, 10)
-        alay.setSpacing(10)
-        avatar = QLabel("✦")
-        avatar.setAlignment(Qt.AlignCenter)
-        avatar.setFixedSize(34, 34)
-        avatar.setStyleSheet(
-            "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-            "stop:0 #7c6cff, stop:1 #4fd8c4);color:white;border-radius:10px;"
-            "font-size:16px;")
-        alay.addWidget(avatar)
+        alay.setContentsMargins(0, 0, 0, 0)
+        alay.setSpacing(12)
+        self.account_avatar = AvatarWidget(32)
+        alay.addWidget(self.account_avatar)
         who = QVBoxLayout()
         who.setSpacing(0)
         self.account_name = _label("未登录", "", 13, True)
-        self.account_sub = _label("点击前往账户页", "Muted", 11)
+        self.account_sub = _label("点击登录账号", "Muted", 12)
         who.addWidget(self.account_name)
         who.addWidget(self.account_sub)
         alay.addLayout(who)
+        alay.addStretch(1)
         acct.setCursor(Qt.PointingHandCursor)
-        acct.mousePressEvent = lambda _e: self.show_section("settings", "account")
+        acct.mousePressEvent = lambda _e: self.show_section(
+            "settings", "account")
         lay.addWidget(acct)
         return side
 
     def _build_topbar(self) -> QWidget:
         bar = QWidget()
         bar.setObjectName("TopBar")
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(28, 20, 28, 4)
-        lay.setSpacing(12)
-        titles = QVBoxLayout()
-        titles.setSpacing(2)
-        self.page_title = _label("", "PageTitle", 20, True)
-        self.page_sub = _label("", "PageSub", 12)
-        titles.addWidget(self.page_title)
-        titles.addWidget(self.page_sub)
-        lay.addLayout(titles)
+        outer = QVBoxLayout(bar)
+        outer.setContentsMargins(32, 16, 32, 0)
+        outer.setSpacing(12)
+        lay = QHBoxLayout()
+        lay.setSpacing(16)
+        self.eyebrow = _label("主页", "ContextLabel", 13)
+        lay.addWidget(self.eyebrow)
         lay.addStretch(1)
-        self.theme_btn = _btn("深色", "Ghost", self._toggle_theme)
+        self.theme_btn = _btn("深色", "Link", self._toggle_theme)
         lay.addWidget(self.theme_btn)
-        self.login_pill = _label("● 未登录", "", 12, True, T.MUTED)
-        self.login_pill.setStyleSheet(
-            f"background:{T.CARD};border:1px solid {T.BORDER};"
-            "border-radius:15px;padding:6px 14px;color:#5a6076;")
+        self.login_pill = _label(f"v{__version__} · 未登录", "Muted", 12)
         lay.addWidget(self.login_pill)
+        outer.addLayout(lay)
+        line = QFrame()
+        line.setObjectName("Hairline")
+        line.setFixedHeight(1)
+        outer.addWidget(line)
+        # 兼容旧引用：顶栏只留当前位置
+        self.page_title = self.eyebrow
+        self.page_sub = _label("", "Muted", 12)
+        self.page_sub.hide()
         return bar
 
-    def _toggle_theme(self) -> None:
-        self._dark = not self._dark
-        self.setStyleSheet(_qss(self._dark))
-        for btn in self._nav.values():
-            btn.set_dark(self._dark)
-        self.theme_btn.setText("浅色" if self._dark else "深色")
-        self.cfg.theme_mode = "dark" if self._dark else "light"
+    def _apply_theme(self, animated: bool = False) -> None:
+        def apply_now():
+            self.root_widget.set_dark(self._dark)
+            self.setStyleSheet(_qss(self._dark))
+            for btn in self._nav.values():
+                btn.set_dark(self._dark)
+            for seg in self._segmented.values():
+                seg.set_dark(self._dark)
+            if hasattr(self, "logo_widget"):
+                self.logo_widget.set_dark(self._dark)
+            for cls in (PixelSceneWidget, LaunchButton):
+                for widget in self.findChildren(cls):
+                    widget.set_dark(self._dark)
+            if hasattr(self, "theme_btn"):
+                self.theme_btn.setText("浅色" if self._dark else "深色")
+            if hasattr(self, "theme_segmented"):
+                self.theme_segmented.set_dark(self._dark)
+                self.theme_segmented.select(self._theme_mode, emit=False)
+            self.update()
+
+        if animated and self.isVisible():
+            apply_now()
+            page = self.stack.currentWidget()
+            if page is not None:
+                page.setGraphicsEffect(None)
+                eff = QGraphicsOpacityEffect(page)
+                page.setGraphicsEffect(eff)
+                anim = QPropertyAnimation(eff, b"opacity", self)
+                anim.setDuration(260)
+                anim.setStartValue(0.25)
+                anim.setEndValue(1.0)
+                anim.setEasingCurve(QEasingCurve.OutCubic)
+                anim.finished.connect(lambda: page.setGraphicsEffect(None))
+                anim.start()
+                self._theme_anim = anim
+        else:
+            apply_now()
+
+    def _set_theme_mode(self, mode: str) -> None:
+        mode = str(mode or "system").lower()
+        if mode not in ("system", "light", "dark"):
+            mode = "system"
+        self._theme_mode = mode
+        self.cfg.theme_mode = mode
+        dark = self._resolve_dark()
+        changed = dark != self._dark
+        self._dark = dark
+        self._apply_theme(animated=changed)
         try:
             self.cfg.save()
         except OSError:
             pass
+        if hasattr(self, "update_status"):
+            names = {"system": "跟随系统", "light": "浅色",
+                     "dark": "深色"}
+            self.update_status.setText(f"外观已保存：{names[mode]}")
+
+    def _set_accent(self, hex_color: str) -> None:
+        self.cfg.theme_accent = apply_accent(hex_color)
+        self._apply_theme()
+        try:
+            self.cfg.save()
+        except OSError:
+            pass
+        if hasattr(self, "update_status"):
+            self.update_status.setText("点缀色已保存")
+
+    def _toggle_theme(self) -> None:
+        self._set_theme_mode("light" if self._dark else "dark")
 
     # ---------------- 页面容器 ----------------
     def _page_scroll(self, content: QWidget) -> QScrollArea:
@@ -933,8 +1217,9 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         wrap = QWidget()
+        wrap.setObjectName("PageContainer")
         lay = QVBoxLayout(wrap)
-        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setContentsMargins(32, 16, 32, 24)
         lay.setSpacing(16)
         lay.addWidget(content)
         lay.addStretch(1)
@@ -953,7 +1238,6 @@ class MainWindow(QMainWindow):
         for k, btn in self._nav.items():
             btn.set_selected(k == section)
         self._section = section
-        # 二级标签条（多于 1 页时显示在内容顶部）
         seg = self._segmented.get(section)
         if seg is not None:
             seg.select(target, emit=False)
@@ -961,21 +1245,33 @@ class MainWindow(QMainWindow):
 
     def _show_page(self, key: str) -> None:
         title, sub = PAGE_TITLES.get(key, (key, ""))
-        self.page_title.setText(title)
-        self.page_sub.setText(sub)
+        section = self._sub_index.get(key, (getattr(self, "_section", ""), 0))[0]
+        section_name = {k: text for k, _i, text, _s in SECTIONS}.get(
+            section, "")
+        self.eyebrow.setText(title if key == "home"
+                             else f"{section_name} / {title}")
+        heading = self._headings.get(section)
+        if heading is not None:
+            title_lab, sub_lab, seg = heading
+            is_home = key == "home"
+            title_lab.setVisible(not is_home)
+            sub_lab.setVisible(not is_home)
+            seg.setVisible(not is_home)
+            title_lab.setText(title)
+            sub_lab.setText(sub)
         page = self.pages[key]
-        if key in getattr(self, "_sub_index", {}):
-            section, idx = self._sub_index[key]
-            self._inner_stacks[section].setCurrentIndex(idx)
-            seg = self._segmented.get(section)
+        if key in self._sub_index:
+            sec, idx = self._sub_index[key]
+            self._inner_stacks[sec].setCurrentIndex(idx)
+            seg = self._segmented.get(sec)
             if seg is not None and seg.current != key:
                 seg.select(key, emit=False)
         self.stack.setCurrentWidget(page)
-        # 淡入动画 260ms OutCubic（DESIGN §6.11）
+        # 页面淡入 220ms
         eff = QGraphicsOpacityEffect(page)
         page.setGraphicsEffect(eff)
         anim = QPropertyAnimation(eff, b"opacity", self)
-        anim.setDuration(260)
+        anim.setDuration(220)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.OutCubic)
@@ -990,19 +1286,22 @@ class MainWindow(QMainWindow):
                 pass
 
     def _section_page(self, section: str, builders: dict) -> None:
-        """一个一级分区 = 二级胶囊 + 子页堆叠，子页各自注册到 self.pages
-        的是分区容器；切换子页只换容器内堆叠。"""
         subs = dict((k, s) for k, _i, _t, s in SECTIONS)[section]
         container = QWidget()
+        container.setObjectName("PageContainer")
         lay = QVBoxLayout(container)
-        lay.setContentsMargins(28, 12, 28, 28)
-        lay.setSpacing(16)
+        lay.setContentsMargins(32, 16, 32, 24)
+        lay.setSpacing(8)
+        title_lab = _label("", "PageTitle", 28, True)
+        sub_lab = _label("", "PageSub", 13)
+        lay.addWidget(title_lab)
+        lay.addWidget(sub_lab)
         seg = Segmented(subs)
         lay.addWidget(seg)
+        self._headings[section] = (title_lab, sub_lab, seg)
         inner = QStackedWidget()
         lay.addWidget(inner, 1)
         self._segmented[section] = seg
-        self._inner_stacks = getattr(self, "_inner_stacks", {})
         self._inner_stacks[section] = inner
         for key, _text in subs:
             widget = builders[key]()
@@ -1010,15 +1309,15 @@ class MainWindow(QMainWindow):
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             wrap = QWidget()
+            wrap.setObjectName("PageContainer")
             wlay = QVBoxLayout(wrap)
-            wlay.setContentsMargins(0, 0, 0, 0)
+            wlay.setContentsMargins(0, 4, 0, 0)
             wlay.setSpacing(16)
             wlay.addWidget(widget)
             wlay.addStretch(1)
             scroll.setWidget(wrap)
             inner.addWidget(scroll)
-            self.pages[key] = container  # 子页指向分区容器
-            self._sub_index = getattr(self, "_sub_index", {})
+            self.pages[key] = container
             self._sub_index[key] = (section, inner.count() - 1)
         self.stack.addWidget(container)
         seg.changed.connect(lambda k: self._show_page(k))
@@ -1059,6 +1358,8 @@ class MainWindow(QMainWindow):
             self.log_view.appendPlainText(text)
         if hasattr(self, "status_line"):
             self.status_line.setText(text.splitlines()[0][:90] if text else "")
+        if hasattr(self, "home_status"):
+            self.home_status.setText(text.splitlines()[0][:60] if text else "")
 
     def _on_progress(self, done: int, total: int, msg: str) -> None:
         if hasattr(self, "progress_bar"):
@@ -1124,64 +1425,219 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(0)
 
-        hero = HeroBanner()
-        _shadow(hero, blur=36, dy=12, alpha=60)
-        hlay = QVBoxLayout(hero)
-        hlay.setContentsMargins(32, 28, 32, 28)
-        hlay.setSpacing(8)
-        hlay.addWidget(_label("✦  AETHERIS", "", 12, True, "#9fe8dc"))
-        greet = _label("下午好，旅行者", "", 26, True, "#ffffff")
-        self.hero_greet = greet
-        hlay.addWidget(greet)
-        self.hero_sub = _label("以太之门已经打开，选择你的世界。", "", 13,
-                               False, "rgba(255,255,255,0.82)")
-        hlay.addWidget(self.hero_sub)
-        hlay.addStretch(1)
-        hero_row = QHBoxLayout()
-        hero_row.setSpacing(12)
-        self.hero_version = _label("", "", 13, True, "#ffffff")
-        hero_row.addWidget(self.hero_version)
-        hero_row.addStretch(1)
-        go = GradientButton("▶  启动游戏")
-        go.setFixedWidth(220)
+        top = QHBoxLayout()
+        top.setSpacing(48)
+        # 左：当前版本
+        left = QVBoxLayout()
+        left.setSpacing(0)
+        left.addLayout(_section_label("01", "当前版本"))
+        left.addSpacing(16)
+        self.home_version_big = _label(
+            self.cfg.selected_version or "—", "", 72, serif=True)
+        self.home_version_big.setWordWrap(False)
+        left.addWidget(self.home_version_big)
+        self.home_meta_label = _label("", "Muted", 13)
+        left.addSpacing(8)
+        left.addWidget(self.home_meta_label)
+        self.home_last_label = _label("", "Muted", 12)
+        left.addSpacing(4)
+        left.addWidget(self.home_last_label)
+        left.addSpacing(20)
+        go = LaunchButton("启动游戏")
+        go.setFixedWidth(288)
         go.clicked.connect(lambda: self.launch_async())
-        self.hero_launch_btn = go
-        hero_row.addWidget(go)
-        hlay.addLayout(hero_row)
-        lay.addWidget(hero)
+        self.home_launch_btn = go
+        left.addWidget(go, alignment=Qt.AlignLeft)
+        left.addSpacing(16)
+        links = QHBoxLayout()
+        links.setSpacing(16)
+        for text, fn in [
+                ("版本设置",
+                 lambda: self.show_section("launch", "launch")),
+                ("下载版本",
+                 lambda: self.show_section("launch", "launch")),
+                ("切换账号",
+                 lambda: self.show_section("settings", "account"))]:
+            links.addWidget(_btn(text, "Link", fn))
+        links.addStretch(1)
+        left.addLayout(links)
+        left.addSpacing(16)
+        # 版本选择（下划线下拉，与大版本号同步）
+        self.home_version_combo = AetherCombo()
+        self.home_version_combo.setEditable(True)
+        self.home_version_combo.setFixedWidth(288)
+        if self.cfg.selected_version:
+            self.home_version_combo.addItem(self.cfg.selected_version)
+        self.home_version_combo.currentTextChanged.connect(
+            self._on_home_version_changed)
+        left.addWidget(_label("选择版本", "FieldLabel", 12, True))
+        left.addWidget(self.home_version_combo)
+        self.home_status = _label("就绪", "Muted", 12)
+        left.addSpacing(8)
+        left.addWidget(self.home_status)
+        left.addStretch(1)
+        # 兼容旧引用
+        self.home_loader_label = self.home_meta_label
+        self.home_account_label = self.home_last_label
+        self.home_dir_label = _label("", "Muted", 12)
+        self.home_dir_label.hide()
+        self.home_env_label = _label("", "Muted", 12)
+        self.home_env_label.hide()
+        top.addLayout(left, 5)
 
-        stats = QHBoxLayout()
-        stats.setSpacing(16)
-        self._stat_labels = {}
-        for key, lab in [("launches", "累计启动"), ("hours", "游玩时长"),
-                         ("versions", "已安装版本"), ("instances", "实例")]:
-            card, clay = _card()
-            num = _label("—", "StatNum", 24, True)
-            clay.addWidget(num)
-            clay.addWidget(_label(lab, "StatLab", 12))
-            self._stat_labels[key] = num
-            stats.addWidget(card, 1)
-        lay.addLayout(stats)
+        # 右：带框地层剖面 + 图注（浅深两版都收在框内）
+        right = QVBoxLayout()
+        right.setSpacing(12)
+        self.pixel_scene = PixelSceneWidget()
+        self.pixel_strip = self.pixel_scene
+        right.addWidget(self.pixel_scene, 1)
+        caption = QHBoxLayout()
+        self.scene_caption = _label("地层剖面", "Muted", 12)
+        caption.addWidget(self.scene_caption)
+        caption.addStretch(1)
+        self.scene_caption_right = _label(
+            "草方块 · 泥土 · 石头", "Muted", 12)
+        caption.addWidget(self.scene_caption_right)
+        right.addLayout(caption)
+        top.addLayout(right, 6)
+        lay.addLayout(top, 1)
+        lay.addSpacing(12)
 
+        line = QFrame()
+        line.setObjectName("Hairline")
+        line.setFixedHeight(1)
+        lay.addWidget(line)
+        lay.addSpacing(16)
+
+        # 底部三列真实列表
         cols = QHBoxLayout()
-        cols.setSpacing(16)
-        recent_card, rlay = _card("最近游玩")
+        cols.setSpacing(32)
+
+        def column(number, title):
+            col = QVBoxLayout()
+            col.setSpacing(8)
+            col.addLayout(_section_label(number, title))
+            return col
+
+        ver_col = column("02", "已安装版本")
+        self.installed_list = QListWidget()
+        self.installed_list.setWordWrap(True)
+        self.installed_list.setMaximumHeight(120)
+        self.installed_list.itemClicked.connect(
+            lambda item: self._select_version(
+                item.data(Qt.UserRole) or item.text().splitlines()[0]))
+        self.installed_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff)
+        ver_col.addWidget(self.installed_list)
+        self.installed_empty = _label(
+            "还没有安装任何版本", "Muted", 12)
+        ver_col.addWidget(self.installed_empty)
+        ver_links = QHBoxLayout()
+        ver_links.setSpacing(16)
+        ver_links.addWidget(_btn(
+            "下载新版本", "Link",
+            lambda: self.show_section("launch", "launch")))
+        ver_links.addWidget(_btn(
+            "导入整合包", "Link",
+            lambda: self.show_section("content", "modpack")))
+        ver_links.addStretch(1)
+        ver_col.addLayout(ver_links)
+        ver_col.addStretch(1)
+        cols.addLayout(ver_col, 1)
+
+        inst_col = column("03", "实例")
+        self.home_instance_list = QListWidget()
+        self.home_instance_list.setWordWrap(True)
+        self.home_instance_list.setMaximumHeight(120)
+        self.home_instance_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff)
+        inst_col.addWidget(self.home_instance_list)
+        self.instance_empty = _label(
+            "还没有实例，可从整合包或已有目录导入", "Muted", 12)
+        inst_col.addWidget(self.instance_empty)
+        inst_links = QHBoxLayout()
+        inst_links.setSpacing(16)
+        inst_links.addWidget(_btn(
+            "管理实例", "Link",
+            lambda: self.show_section("instances", "instances")))
+        inst_links.addWidget(_btn(
+            "导入整合包", "Link",
+            lambda: self.show_section("content", "modpack")))
+        inst_links.addStretch(1)
+        inst_col.addLayout(inst_links)
+        inst_col.addStretch(1)
+        cols.addLayout(inst_col, 1)
+
+        info_col = column("04", "最近游玩")
         self.recent_list = QListWidget()
-        self.recent_list.setMinimumHeight(88)
-        self.recent_list.setMaximumHeight(150)
-        rlay.addWidget(self.recent_list)
-        cols.addWidget(recent_card, 3)
-        notice_card, nlay = _card("公告")
+        self.recent_list.setWordWrap(True)
+        self.recent_list.setMaximumHeight(104)
+        self.recent_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff)
+        info_col.addWidget(self.recent_list)
+        self.recent_empty = _label(
+            "暂无启动记录", "Muted", 12)
+        info_col.addWidget(self.recent_empty)
+        self.play_stats_label = _label("", "Muted", 12)
+        info_col.addWidget(self.play_stats_label)
+        info_col.addSpacing(4)
+        info_col.addLayout(_section_label("05", "公告"))
         self.notice_label = _label("暂无公告", "Muted", 12)
-        nlay.addWidget(self.notice_label)
-        nlay.addLayout(_row(
-            _btn("刷新", "", lambda: self._refresh_home()),
-            _btn("联网获取公告", "", lambda: self._refresh_home(online=True))))
-        cols.addWidget(notice_card, 2)
+        info_col.addWidget(self.notice_label)
+        notice_links = QHBoxLayout()
+        notice_links.setSpacing(16)
+        notice_links.addWidget(_btn(
+            "刷新", "Link", lambda: self._refresh_home()))
+        notice_links.addWidget(_btn(
+            "联网获取公告", "Link",
+            lambda: self._refresh_home(online=True)))
+        notice_links.addStretch(1)
+        info_col.addLayout(notice_links)
+        info_col.addStretch(1)
+        cols.addLayout(info_col, 1)
+
         lay.addLayout(cols)
+        self._sync_home_meta()
         return page
+
+    def _sync_home_meta(self) -> None:
+        if not hasattr(self, "home_version_big"):
+            return
+        version = self.cfg.selected_version or "—"
+        self.home_version_big.setText(version)
+        loader = self.cfg.loader or "vanilla"
+        loader_text = loader if loader == "vanilla" else (
+            f"{loader} {self.cfg.loader_version}".strip())
+        java = getattr(self, "_java_major", "") or "自动检测"
+        self.home_meta_label.setText(
+            f"{loader_text}   ·   内存 {self.cfg.memory_mb} MB"
+            f"   ·   Java {java}")
+        if hasattr(self, "scene_caption"):
+            self.scene_caption.setText(
+                "地层剖面 · 夜" if self._dark else "地层剖面")
+            self.scene_caption_right.setText("草方块 · 泥土 · 石头")
+
+    def _select_version(self, version: str) -> None:
+        version = (version or "").strip()
+        if not version:
+            return
+        self._syncing_version = True
+        try:
+            for combo in (getattr(self, "home_version_combo", None),
+                          getattr(self, "version_combo", None)):
+                if combo is not None and combo.currentText() != version:
+                    combo.setCurrentText(version)
+        finally:
+            self._syncing_version = False
+        self.cfg.selected_version = version
+        self._sync_home_meta()
+
+    def _on_home_version_changed(self, text: str) -> None:
+        if getattr(self, "_syncing_version", False):
+            return
+        self._select_version(text)
 
     def _refresh_home(self, online: bool = False) -> None:
         def work(log, _prog):
@@ -1189,31 +1645,83 @@ class MainWindow(QMainWindow):
             return build_dashboard(self.cfg, online_announcement=online)
 
         def done(dash):
-            stats = dash.stats or {}
-            self._stat_labels["launches"].setText(
-                str(stats.get("total_launches", 0)))
-            hours = stats.get("total_play_seconds", 0) / 3600
-            self._stat_labels["hours"].setText(f"{hours:.1f} 小时")
-            self._stat_labels["versions"].setText(
-                str(len(dash.installed_versions)))
-            self._stat_labels["instances"].setText(str(len(dash.instances)))
+            self.installed_list.clear()
+            ordered = sorted(dash.installed_versions, reverse=True)
+            if self.cfg.selected_version in ordered:
+                ordered.remove(self.cfg.selected_version)
+                ordered.insert(0, self.cfg.selected_version)
+            for v in ordered:
+                item = QListWidgetItem(v)
+                item.setSizeHint(QSize(0, 36))
+                item.setData(Qt.UserRole, v)
+                self.installed_list.addItem(item)
+            has_versions = bool(dash.installed_versions)
+            self.installed_list.setVisible(has_versions)
+            self.installed_empty.setVisible(not has_versions)
+            current = self.cfg.selected_version
+            if current in ordered:
+                self.installed_list.setCurrentRow(ordered.index(current))
+            self.home_instance_list.clear()
+            for card in dash.instances:
+                mark = "（当前）" if card.get("active") else ""
+                mods = card.get("mods") or 0
+                text = (f"{card['name']}{mark} · "
+                        f"{card.get('game_version') or '?'} · "
+                        f"{card.get('loader') or 'vanilla'}"
+                        + (f" · {mods} 个 Mod" if mods else ""))
+                item = QListWidgetItem(text)
+                item.setToolTip(text)
+                item.setSizeHint(QSize(0, 40))
+                self.home_instance_list.addItem(item)
+            has_instances = bool(dash.instances)
+            self.home_instance_list.setVisible(has_instances)
+            self.instance_empty.setVisible(not has_instances)
             self.recent_list.clear()
-            if dash.recent:
-                for rec in dash.recent[:8]:
-                    self.recent_list.addItem(QListWidgetItem(rec.summary()))
+            for rec in dash.recent[:3]:
+                when = rec.started_at[5:16].replace("T", " ")
+                mins = int((rec.duration_seconds or 0) // 60)
+                label = (f"{rec.instance or rec.version} · "
+                         f"{when} · {rec.version}"
+                         + (f" · {mins} 分钟" if mins else ""))
+                item = QListWidgetItem(label)
+                item.setToolTip(label)
+                item.setSizeHint(QSize(0, 40))
+                self.recent_list.addItem(item)
+            self.recent_list.setVisible(bool(dash.recent))
+            self.recent_empty.setVisible(not dash.recent)
+            stats = dash.stats or {}
+            launches = stats.get("total_launches", 0)
+            if launches:
+                hours = stats.get("total_play_seconds", 0) / 3600
+                self.play_stats_label.setText(
+                    f"累计启动 {launches} 次 · 游玩 {hours:.1f} 小时")
+                last = dash.recent[0].started_at[:16].replace("T", " ") \
+                    if dash.recent else ""
+                self.home_last_label.setText(
+                    f"上次游玩 {last} · 累计 {hours:.0f} 小时" if last
+                    else "")
             else:
-                self.recent_list.addItem(QListWidgetItem(
-                    "还没有启动记录——第一次启动后，这里会留下你的足迹。"))
-            if dash.announcement:
-                ann = dash.announcement
-                self.notice_label.setText(
-                    f"{ann.title}\n{ann.body[:300]}" if ann.body else ann.title)
+                self.play_stats_label.setText("")
+                self.home_last_label.setText(
+                    f"账号：{self.profile.name}" if self.profile
+                    else "账号：未登录")
+            self.play_stats_label.setVisible(bool(launches))
+            ann = dash.announcement
+            if ann and ann.source != "none" and ann.body:
+                self.notice_label.setText(f"{ann.title}\n{ann.body[:300]}")
+            elif ann and ann.source != "none":
+                self.notice_label.setText(ann.title)
+            else:
+                self.notice_label.setText("暂无公告")
+            self.home_dir_label.setText(
+                f"游戏目录：{self.cfg.game_dir}")
+            self.home_dir_label.setToolTip(self.cfg.game_dir)
             version = self.cfg.selected_version or (
-                dash.installed_versions[0] if dash.installed_versions else "")
-            self.hero_version.setText(
-                f"当前版本  {version}" if version else "尚未选择版本")
-            if self.profile:
-                self.hero_greet.setText(f"下午好，{self.profile.name}")
+                dash.installed_versions[0]
+                if dash.installed_versions else "")
+            if version:
+                self._select_version(version)
+            self._sync_home_meta()
 
         self.run_async(work, on_done=done,
                        on_fail=lambda m: self.notice_label.setText(
@@ -1224,12 +1732,12 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         cols = QHBoxLayout()
-        cols.setSpacing(16)
+        cols.setSpacing(12)
 
         left = QVBoxLayout()
-        left.setSpacing(16)
+        left.setSpacing(12)
         ver_card, vlay = _card("版本与加载器", "选择游戏版本与模组加载器")
         self.version_combo = AetherCombo()
         self.version_combo.setEditable(True)
@@ -1273,7 +1781,7 @@ class MainWindow(QMainWindow):
         cols.addLayout(left, 5)
 
         right = QVBoxLayout()
-        right.setSpacing(16)
+        right.setSpacing(12)
         set_card, slay = _card("设置")
         mem_head = QHBoxLayout()
         mem_head.addWidget(_label("分配内存", "FieldLabel", 12, True))
@@ -1305,9 +1813,9 @@ class MainWindow(QMainWindow):
         act_row = QHBoxLayout()
         act_row.setSpacing(12)
         self.install_btn = _btn("下载 / 修复版本", "", self._install_async)
-        self.install_btn.setMinimumHeight(54)
+        self.install_btn.setMinimumHeight(48)
         act_row.addWidget(self.install_btn)
-        self.launch_btn = GradientButton("▶  启动游戏")
+        self.launch_btn = LaunchButton("启动游戏")
         self.launch_btn.clicked.connect(lambda: self.launch_async())
         act_row.addWidget(self.launch_btn, 1)
         actlay.addLayout(act_row)
@@ -1316,11 +1824,11 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(0)
         actlay.addWidget(self.progress_bar)
         self.status_line = _label("就绪", "Muted", 12)
-        actlay.addWidget(self.status_line)
+        self.status_line.hide()
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("LogView")
         self.log_view.setReadOnly(True)
-        self.log_view.setMinimumHeight(170)
+        self.log_view.setMinimumHeight(96)
         actlay.addWidget(self.log_view)
         right.addWidget(act_card, 1)
         cols.addLayout(right, 6)
@@ -1341,11 +1849,12 @@ class MainWindow(QMainWindow):
 
     def _set_login_ui(self, profile) -> None:
         self.profile = profile
-        self.login_pill.setText(f"● {profile.name}")
+        self.login_pill.setText(f"v{__version__} · {profile.name}")
         self.account_name.setText(profile.name)
         self.account_sub.setText("Microsoft 正版 · 已登录")
-        if hasattr(self, "hero_greet"):
-            self.hero_greet.setText(f"下午好，{profile.name}")
+        if hasattr(self, "home_last_label") and not getattr(
+                self, "_has_history", False):
+            self.home_last_label.setText(f"账号：{profile.name}")
 
     # ---------------- 版本 / Java / 登录 / 安装 / 启动 ----------------
     def _refresh_versions_async(self, force: bool = False) -> None:
@@ -1382,6 +1891,15 @@ class MainWindow(QMainWindow):
         current = self.version_combo.currentText()
         self.version_combo.clear()
         self.version_combo.addItems(ids)
+        if hasattr(self, "home_version_combo"):
+            self._syncing_version = True
+            try:
+                self.home_version_combo.clear()
+                self.home_version_combo.addItems(ids)
+                if current in ids:
+                    self.home_version_combo.setCurrentText(current)
+            finally:
+                self._syncing_version = False
         if current in ids:
             self.version_combo.setCurrentText(current)
         elif ids:
@@ -1398,9 +1916,15 @@ class MainWindow(QMainWindow):
             return (f"Java：{info.version}（{info.path}）" if info
                     else "Java：未检测到，请安装对应版本 Java（较新版本需要 21+）")
 
-        self.run_async(work, on_done=lambda t: self.java_status.setText(t)
-                       if hasattr(self, "java_status") else None,
-                       on_fail=lambda _m: None)
+        def done(text):
+            if hasattr(self, "java_status"):
+                self.java_status.setText(text)
+            import re as _re
+            match = _re.search(r"Java：(?:1\.)?(\d+)", text)
+            self._java_major = match.group(1) if match else ""
+            self._sync_home_meta()
+
+        self.run_async(work, on_done=done, on_fail=lambda _m: None)
 
     def _login_async(self) -> None:
         cfg = self.collect_config()
@@ -1670,7 +2194,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         card, clay = _card("安装整合包",
                            "支持 Modrinth .mrpack、CurseForge 格式与本地 zip，"
                            "自动创建实例并安装对应版本与加载器")
@@ -1747,7 +2271,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.mods_card = ListCard("本地内容")
         self.content_kind = AetherCombo()
         self.content_kind.addItems(["Mod", "资源包", "光影包"])
@@ -1762,7 +2286,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.mods_card)
         search_card, slay = _card("Modrinth 在线搜索")
         self.modrinth_query = QLineEdit()
-        self.modrinth_query.setPlaceholderText("搜索 Mod / 资源包 / 光影…")
+        self.modrinth_query.setPlaceholderText("搜索")
         slay.addLayout(_row(self.modrinth_query,
                             _btn("搜索", "Primary", self._search_modrinth)))
         self.modrinth_list = QListWidget()
@@ -1784,10 +2308,10 @@ class MainWindow(QMainWindow):
             self.mods_card.show_text(f"读取失败：{exc}")
             return
         self.mods_card.set_items(
-            [f"{'●' if i.enabled else '○'}  {i.name}"
+            [f"{'已启用' if i.enabled else '未启用'} · {i.name}"
              f"（{i.size // 1024} KB）" for i in items], items)
         if not items:
-            self.mods_card.show_text("暂无内容，可导入本地文件或从 Modrinth 下载。")
+            self.mods_card.show_text("暂无内容，可导入本地文件或从 Modrinth 下载")
 
     def _import_content(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "导入内容文件")
@@ -1923,7 +2447,7 @@ class MainWindow(QMainWindow):
             self.dp_card.show_text(f"读取失败：{exc}")
             return
         self.dp_card.set_items(
-            [f"{'●' if i.enabled else '○'}  {i.name}"
+            [f"{'已启用' if i.enabled else '未启用'} · {i.name}"
              + (f" — {i.description}" if getattr(i, "description", "") else "")
              for i in items], items)
 
@@ -1973,7 +2497,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         card, clay = _card("下载设置", "BMCLAPI 镜像在国内通常更快")
         self.source_combo = AetherCombo()
         self.source_combo.addItems(["official", "bmclapi"])
@@ -2039,7 +2563,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.inst_card = ListCard("实例列表")
         self.inst_card.add_button("刷新", self._refresh_instances)
         self.inst_card.add_button("切换到选中实例", self._use_instance, "Primary")
@@ -2065,7 +2589,7 @@ class MainWindow(QMainWindow):
         active = store.active()
         items = store.list()
         self.inst_card.set_items(
-            [f"{'★ ' if active and i.name == active.name else ''}{i.name} — "
+            [f"{'当前 · ' if active and i.name == active.name else ''}{i.name} — "
              f"{i.game_version} {i.loader}"
              f"{' · 隔离' if i.isolated else ''}" for i in items], items)
         if not items:
@@ -2192,7 +2716,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.world_card = ListCard("世界")
         self.world_card.add_button("刷新", self._refresh_worlds)
         self.world_card.add_button("世界信息", self._world_info)
@@ -2359,7 +2883,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.shot_card = ListCard("截图")
         self.shot_card.add_button("刷新", self._refresh_screenshots)
         self.shot_card.add_button("打开截图目录", self._open_shots_dir)
@@ -2429,7 +2953,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.lan_card = ListCard("局域网世界")
         self.lan_card.add_button("发现局域网世界", self._discover_lan, "Primary")
         self.lan_card.add_button("加入选中世界", self._join_lan)
@@ -2493,7 +3017,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.server_card = ListCard("收藏服务器")
         self.server_card.add_button("刷新", self._refresh_servers)
         self.server_card.add_button("检测全部延迟", self._ping_servers)
@@ -2572,7 +3096,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.acct_card = ListCard("账户档案")
         self.acct_card.add_button("刷新", self._refresh_account)
         self.acct_card.add_button("设为当前账户", self._use_account, "Primary")
@@ -2612,7 +3136,7 @@ class MainWindow(QMainWindow):
         active = store.active()
         items = store.list()
         self.acct_card.set_items(
-            [f"{'★ ' if active and a.id == active.id else ''}{a.label()}"
+            [f"{'当前 · ' if active and a.id == active.id else ''}{a.label()}"
              for a in items], items)
         if not items:
             self.acct_card.show_text("暂无账户档案。")
@@ -2795,11 +3319,11 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         card, clay = _card("游戏设置（options.txt）",
                            "保存前自动备份 options.txt.bak，可一键恢复")
         self.options_form = QVBoxLayout()
-        self.options_form.setSpacing(10)
+        self.options_form.setSpacing(8)
         clay.addLayout(self.options_form)
         clay.addLayout(_row(_btn("刷新", "", self._refresh_options),
                             _btn("保存设置", "Primary", self._save_options),
@@ -2883,7 +3407,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         self.logs_card = ListCard("日志文件", detail_height=220)
         self.logs_card.add_button("刷新", self._refresh_logs)
         self.logs_card.add_button("查看选中", self._view_log)
@@ -2975,7 +3499,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         card, clay = _card("JVM 与内存")
         self.preset_combo = AetherCombo()
         self.preset_combo.addItems(["default", "g1gc", "zgc", "low-memory"])
@@ -3114,13 +3638,22 @@ class MainWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        lay.setSpacing(12)
         card, clay = _card("版本更新", f"当前版本 v{__version__}")
         clay.addLayout(_row(_btn("检查更新", "Primary", self._check_update),
                             _btn("打开下载页", "", self._open_release)))
         self.update_status = _label("", "Muted", 12)
         clay.addWidget(self.update_status)
         lay.addWidget(card)
+        card0, c0lay = _card("外观", "浅色或深色，可跟随系统")
+        self.theme_segmented = Segmented([
+            ("system", "跟随系统"), ("light", "浅色"),
+            ("dark", "深色")])
+        self.theme_segmented.set_dark(self._dark)
+        self.theme_segmented.select(self._theme_mode, emit=False)
+        self.theme_segmented.changed.connect(self._set_theme_mode)
+        c0lay.addLayout(_field("主题模式", self.theme_segmented))
+        lay.addWidget(card0)
         card2, c2lay = _card("桌面快捷方式与语言")
         c2lay.addWidget(_btn("创建桌面快捷方式", "", self._create_shortcut))
         self.language_combo = AetherCombo()

@@ -56,14 +56,14 @@ class HistoryTests(ExperienceBase):
 
 class ThemeTests(ExperienceBase):
     def test_palette_dark_light_accent_preset(self):
-        dark = experience.Theme(mode="dark", accent="天空蓝").validate()
-        self.assertEqual(dark.accent, "#42a5f5")
-        self.assertEqual(dark.palette()["accent"], "#42a5f5")
+        dark = experience.Theme(mode="dark", accent="启动器蓝").validate()
+        self.assertEqual(dark.accent, "#3578c8")
+        self.assertEqual(dark.palette()["accent"], "#3578c8")
         light = experience.Theme(mode="light", accent="#FF8800").validate()
         self.assertEqual(light.accent, "#ff8800")
         self.assertNotEqual(light.palette()["bg"], dark.palette()["bg"])
         bad = experience.Theme(mode="weird", accent="red").validate()
-        self.assertEqual((bad.mode, bad.accent), ("dark", "#7c5cff"))
+        self.assertEqual((bad.mode, bad.accent), ("system", "#3e8c46"))
 
     def test_theme_config_roundtrip(self):
         cfg = LauncherConfig(game_dir=str(self.game))

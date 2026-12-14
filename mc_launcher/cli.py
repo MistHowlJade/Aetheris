@@ -1267,7 +1267,7 @@ def cmd_theme(args) -> int:
     cfg = LauncherConfig.load()
     theme = experience.Theme.from_config(cfg)
     if args.action == "show":
-        print(f"主题模式：{theme.mode}（dark 深色 / light 浅色）")
+        print(f"主题模式：{theme.mode}（system 跟随系统 / light 浅色 / dark 深色）")
         print(f"强调色：{theme.accent}")
         print(f"背景图：{theme.background_image or '（未设置）'}")
         print("强调色预设：" + "、".join(
@@ -2083,11 +2083,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_home)
 
     p = sub.add_parser("theme", parents=[common],
-                       help="主题（深色/浅色/强调色/背景图）")
+                       help="主题（跟随系统/浅色/深色/强调色/背景图）")
     tsub = p.add_subparsers(dest="action", required=True)
     tsub.add_parser("show", parents=[common], help="查看当前主题")
     tp = tsub.add_parser("set", parents=[common], help="设置主题并保存")
-    tp.add_argument("--mode", choices=["dark", "light"])
+    tp.add_argument("--mode", choices=["system", "dark", "light"])
     tp.add_argument("--accent", help="#rrggbb 或预设名（如 天空蓝）")
     tp.add_argument("--background",
                     help="背景图路径（PNG/GIF；none 清除）")

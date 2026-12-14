@@ -1,4 +1,4 @@
-"""Qt GUI 冒烟测试（v0.19）：offscreen 平台构建主窗口并遍历全部页面。
+"""Qt GUI 冒烟测试（v0.21）：offscreen 平台构建主窗口并遍历全部页面。
 
 无 PySide6 或缺系统图形库时跳过（CI 已装 libegl 等，见 workflow）。
 """
@@ -47,19 +47,46 @@ class TestQtGuiSmoke(unittest.TestCase):
     def test_home_and_launch_widgets(self):
         self.win.show_section("launch", "home")
         self.app.processEvents()
-        self.assertTrue(hasattr(self.win, "hero_launch_btn"))
+        # 主页：衬线大版本号 + 带框地层剖面，无问候语
+        self.assertTrue(hasattr(self.win, "home_launch_btn"))
+        self.assertTrue(hasattr(self.win, "home_version_combo"))
+        self.assertTrue(hasattr(self.win, "installed_list"))
+        self.assertFalse(hasattr(self.win, "hero_greet"))
         self.win.show_section("launch", "launch")
         self.app.processEvents()
         self.assertTrue(hasattr(self.win, "launch_btn"))
         self.assertTrue(hasattr(self.win, "version_combo"))
 
+    def test_no_gradient_ai_look(self):
+        from mc_launcher import gui_qt
+        src = open(gui_qt.__file__, encoding="utf-8").read()
+        self.assertNotIn("qlineargradient", src)
+        self.assertNotIn("旅行者", src)
+        self.assertEqual(gui_qt.T.ACCENT, "#3e8c46")
+        self.assertEqual(gui_qt.T.R_CARD, 0)
+        self.assertEqual(gui_qt.T.R_CTRL, 8)
+        # unslop 审计防回潮：无大写眉题/装饰编号/符号状态/假图注
+        for sign in ("AETHERIS —", "EST. 2026", "●", "★", "截图于",
+                     "主世界 ·", "MINECRAFT 启动器"):
+            self.assertNotIn(sign, src)
+        # 点缀色固定草方块绿，旧配置颜色一律迁移
+        self.win._set_accent("#3578c8")
+        self.assertEqual(gui_qt.T.ACCENT, "#3e8c46")
+        self.win._set_accent("#7c5cff")
+        self.assertEqual(gui_qt.T.ACCENT, "#3e8c46")
+
     def test_theme_toggle(self):
-        self.win._toggle_theme()
+        self.win._set_theme_mode("dark")
         self.app.processEvents()
         self.assertTrue(self.win._dark)
-        self.win._toggle_theme()
+        self.assertEqual(self.win.cfg.theme_mode, "dark")
+        self.win._set_theme_mode("light")
         self.app.processEvents()
         self.assertFalse(self.win._dark)
+        self.win._set_theme_mode("system")
+        self.app.processEvents()
+        self.assertEqual(self.win._theme_mode, "system")
+        self.assertEqual(self.win.cfg.theme_mode, "system")
 
 
 if __name__ == "__main__":

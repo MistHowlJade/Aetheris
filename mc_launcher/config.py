@@ -47,8 +47,8 @@ class LauncherConfig:
     download_threads: int = 8          # 并发下载线程数 1-64
     window_width: int = 854
     window_height: int = 480
-    theme_mode: str = "dark"           # dark / light（v0.12 主题）
-    theme_accent: str = "#7c5cff"      # 强调色 #rrggbb
+    theme_mode: str = "system"         # system / light / dark（D4/D5）
+    theme_accent: str = "#3e8c46"      # 强调色 #rrggbb
     theme_background: str = ""         # 自定义背景图路径（PNG/GIF）
     jvm_preset: str = "default"        # default/g1gc/zgc/low-memory（v0.14）
     language: str = "zh"               # zh/en 界面语言（v0.15，覆盖见 i18n）
@@ -64,12 +64,13 @@ class LauncherConfig:
             self.download_threads = max(1, min(int(self.download_threads), 64))
         except (TypeError, ValueError):
             self.download_threads = 8
-        self.theme_mode = "light" if str(
-            self.theme_mode).lower() == "light" else "dark"
+        mode = str(self.theme_mode or "system").strip().lower()
+        self.theme_mode = mode if mode in ("system", "light", "dark") \
+            else "system"
         import re as _re
         accent = str(self.theme_accent or "").strip()
         self.theme_accent = accent.lower() if _re.match(
-            r"^#[0-9a-fA-F]{6}$", accent) else "#7c5cff"
+            r"^#[0-9a-fA-F]{6}$", accent) else "#3e8c46"
         self.theme_background = str(self.theme_background or "").strip()
         from .performance import normalize_preset
         self.jvm_preset = normalize_preset(self.jvm_preset)

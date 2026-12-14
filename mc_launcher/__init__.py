@@ -1,4 +1,4 @@
-"""Aetheris 启动器：Minecraft Java 版全平台启动器（v0.17，源自 Aether 以太）。"""
+"""Aetheris 启动器：Minecraft Java 版全平台启动器（Minecraft Java 版启动器）。"""
 
-__version__ = "0.19.0"
+__version__ = "0.21.0"
 LAUNCHER_NAME = "aetheris"
