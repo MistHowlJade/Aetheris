@@ -63,7 +63,7 @@ class ThemeTests(ExperienceBase):
         self.assertEqual(light.accent, "#ff8800")
         self.assertNotEqual(light.palette()["bg"], dark.palette()["bg"])
         bad = experience.Theme(mode="weird", accent="red").validate()
-        self.assertEqual((bad.mode, bad.accent), ("dark", "#4caf50"))
+        self.assertEqual((bad.mode, bad.accent), ("dark", "#7c5cff"))
 
     def test_theme_config_roundtrip(self):
         cfg = LauncherConfig(game_dir=str(self.game))

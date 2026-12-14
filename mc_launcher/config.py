@@ -48,7 +48,7 @@ class LauncherConfig:
     window_width: int = 854
     window_height: int = 480
     theme_mode: str = "dark"           # dark / light（v0.12 主题）
-    theme_accent: str = "#4caf50"      # 强调色 #rrggbb
+    theme_accent: str = "#7c5cff"      # 强调色 #rrggbb
     theme_background: str = ""         # 自定义背景图路径（PNG/GIF）
     jvm_preset: str = "default"        # default/g1gc/zgc/low-memory（v0.14）
     language: str = "zh"               # zh/en 界面语言（v0.15，覆盖见 i18n）
@@ -69,7 +69,7 @@ class LauncherConfig:
         import re as _re
         accent = str(self.theme_accent or "").strip()
         self.theme_accent = accent.lower() if _re.match(
-            r"^#[0-9a-fA-F]{6}$", accent) else "#4caf50"
+            r"^#[0-9a-fA-F]{6}$", accent) else "#7c5cff"
         self.theme_background = str(self.theme_background or "").strip()
         from .performance import normalize_preset
         self.jvm_preset = normalize_preset(self.jvm_preset)

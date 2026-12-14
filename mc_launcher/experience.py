@@ -32,9 +32,11 @@ _NOTICE_NAMES = ("NOTICE.md", "NOTICE.txt", "NOTICE", "announcement.md",
                  "announcement.txt")
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 ACCENT_PRESETS = {
-    "以太绿": "#4caf50", "天空蓝": "#42a5f5", "紫罗兰": "#ab47bc",
-    "落日橙": "#fb8c00", "樱花粉": "#ec407a", "石墨灰": "#90a4ae",
+    "以太紫": "#7c5cff", "以太青": "#38e1c6", "天空蓝": "#42a5f5",
+    "紫罗兰": "#ab47bc", "落日橙": "#fb8c00", "樱花粉": "#ec407a",
+    "以太绿": "#4caf50", "石墨灰": "#90a4ae",
 }
+DEFAULT_ACCENT = "#7c5cff"
 
 
 def state_dir() -> Path:
@@ -187,7 +189,7 @@ def record_launch(version: str, instance: str = "", account: str = "",
 @dataclass
 class Theme:
     mode: str = "dark"                 # dark / light
-    accent: str = "#4caf50"
+    accent: str = "#7c5cff"
     background_image: str = ""
 
     def validate(self) -> "Theme":
@@ -195,14 +197,17 @@ class Theme:
         accent = str(self.accent or "").strip()
         if accent in ACCENT_PRESETS:
             accent = ACCENT_PRESETS[accent]
-        self.accent = accent.lower() if _HEX_RE.match(accent) else "#4caf50"
+        self.accent = accent.lower() if _HEX_RE.match(accent) else "#7c5cff"
         self.background_image = str(self.background_image or "").strip()
         return self
 
     @classmethod
     def from_config(cls, cfg: LauncherConfig) -> "Theme":
+        accent = getattr(cfg, "theme_accent", "#7c5cff")
+        if str(accent).lower() == "#4caf50":
+            accent = "#7c5cff"  # v0.18 前默认绿迁移到以太紫
         return cls(mode=getattr(cfg, "theme_mode", "dark"),
-                   accent=getattr(cfg, "theme_accent", "#4caf50"),
+                   accent=accent,
                    background_image=getattr(cfg, "theme_background", "")
                    ).validate()
 
@@ -216,15 +221,21 @@ class Theme:
     def palette(self) -> dict:
         """GUI 配色：bg/panel/fg/muted/accent/accent_dark/field/log_bg。"""
         if self.mode == "light":
-            base = {"bg": "#f2f3f5", "panel": "#ffffff", "fg": "#1c1f24",
-                    "muted": "#5c6470", "field": "#e4e7ec",
-                    "log_bg": "#ffffff", "log_fg": "#24292f",
-                    "button": "#e4e7ec", "button_active": "#d3d8e0"}
+            base = {"bg": "#eef0f8", "panel": "#ffffff", "fg": "#1a1d2e",
+                    "muted": "#5f6785", "field": "#e6e9f4",
+                    "log_bg": "#f6f7fc", "log_fg": "#2a2f45",
+                    "button": "#e6e9f4", "button_active": "#d5daee",
+                    "sidebar": "#e2e6f5", "border": "#d5daee",
+                    "nav_hover": "#d9def2", "nav_active": "#cfc6ff",
+                    "accent2": "#0fbfa5"}
         else:
-            base = {"bg": "#1b1e24", "panel": "#23272f", "fg": "#e8eaf0",
-                    "muted": "#9aa3b2", "field": "#2e333d",
-                    "log_bg": "#14171c", "log_fg": "#c9d1d9",
-                    "button": "#2e333d", "button_active": "#3a404c"}
+            base = {"bg": "#0c0e17", "panel": "#151827",
+                    "fg": "#eef0ff", "muted": "#9aa3c7",
+                    "field": "#1a1e30", "log_bg": "#0e1120",
+                    "log_fg": "#c6cdea", "button": "#1e2338",
+                    "button_active": "#2a3050", "sidebar": "#0a0c15",
+                    "border": "#262c47", "nav_hover": "#171b2e",
+                    "nav_active": "#2a2350", "accent2": "#38e1c6"}
         base["accent"] = self.accent
         base["accent_dark"] = _darken(self.accent)
         return base

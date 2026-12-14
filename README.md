@@ -18,8 +18,8 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.17）�
 - **皮肤/披风**：查看当前皮肤/披风与可用披风、预览图、上传皮肤 PNG 或用 URL 更换（classic/slim）、重置皮肤、切换/隐藏披风（需 Microsoft 正版登录，外置账户到其服务器网站改）。
 - **外置登录（authlib-injector）**：填入合法 Yggdrasil 服务器地址（如 LittleSkin 等皮肤站/社区服务器，强制 https）登录，支持角色选择，启动自动下载校验 authlib-injector 并 `-javaagent` 注入。密码不保存；**不支持离线/盗版绕过**。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
-- **GUI + CLI**：图形界面（首页 / 启动 / Mod·资源包 / 实例 / 存档·世界 / 服务器 / 崩溃分析 / 截图 / 游戏设置 / 数据包 / 整合包 / 下载 / 账户 / 日志·清理 / 性能·进程 / 更新·快捷方式 / 联机，共 17 页签）；同时提供命令行入口便于调试与脚本化。
-- **首页与主题**：首页仪表盘（最近游玩/启动记录与累计时长、实例卡片含 Mod 数与上次游玩、已安装版本、公告位优先读游戏目录 `NOTICE.md`、可联网取 GitHub Release 摘要带缓存离线回退）；主题系统（深色/浅色、强调色预设或自定义 `#rrggbb`、自定义背景图 PNG/GIF，配置持久化、GUI 即时应用）。
+- **GUI + CLI**：v0.18 界面大改——左侧分组导航栏（游玩/内容/管理/工具，共 17 页：首页 / 启动 / 联机 / 服务器 / 整合包 / Mod·资源包 / 数据包 / 截图 / 实例 / 存档·世界 / 账户 / 下载 / 崩溃分析 / 游戏设置 / 日志·清理 / 性能·进程 / 更新·快捷方式）+ 以太星芒 Logo + 登录状态徽标；同时提供命令行入口便于调试与脚本化。
+- **首页与主题**：以太主题（深空底+以太紫 #7c5cff/以太青 #38e1c6，卡片化布局，启动页渐变大按钮）；首页仪表盘卡片（最近游玩/启动记录与累计时长、实例卡片含 Mod 数与上次游玩、已安装版本、公告位优先读游戏目录 `NOTICE.md`、可联网取 GitHub Release 摘要带缓存离线回退）；主题系统（深色/浅色、强调色预设或自定义 `#rrggbb`、自定义背景图 PNG/GIF，配置持久化、GUI 即时应用）。
 - **下载管理/日志/清理**：下载页任务列表（进行中引擎状态 + 历史批次完成/失败/取消记录）；日志查看器（launcher/game/crash/JVM 日志列表、关键词与级别过滤搜索、导出自动脱敏）；垃圾清理（旧日志/崩溃报告/`.part`/缓存扫描大小、勾选清理、删除前复核类别防误删存档与版本文件）。
 - **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge/Quilt 并创建实例）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
 - **下载增强**：官方 / **BMCLAPI 镜像**源切换（覆盖 Mojang 元数据与 client、libraries、assets、Fabric/Forge/NeoForge/Quilt 的 meta 与 maven；登录、Modrinth、CurseForge、Adoptium 不走镜像）；多线程并发下载引擎（1–64 线程，聚合进度/速度/ETA，可暂停/取消）；断点续传（Range + `.part`）；文件补全与修复（按 version JSON 校验 client/libraries/natives/assets 缺失或哈希不符，dry-run 只报告）。

@@ -1,10 +1,21 @@
-"""Tkinter 深色主题 GUI。网络/安装/游戏都在后台线程，界面不卡死。"""
+"""Aetheris GUI（v0.18 界面大改）：左侧分组导航 + 以太主题卡片布局。
+
+网络/安装/游戏都在后台线程，界面不卡死。页签内容逻辑不变，
+仅重构外壳：侧栏导航代替顶部 Notebook，首页/启动页卡片化。
+"""
 from __future__ import annotations
 
 import queue
 import threading
 import webbrowser
 from pathlib import Path
+
+try:
+    import tkinter as tk
+    from tkinter import ttk
+except Exception:  # pragma: no cover - 无 Tk 环境仅核心逻辑可用
+    tk = None  # type: ignore
+    ttk = None  # type: ignore
 
 from .auth import AuthError, AuthProfile, MicrosoftAuth
 from .config import LauncherConfig
@@ -13,12 +24,102 @@ from .java_detect import find_java, required_java_major
 from .launch import build_launch_command, launch_game
 from .manifest import Manifest, fetch_manifest
 
-BG = "#1b1e24"
-PANEL = "#23272f"
-FG = "#e8eaf0"
-MUTED = "#9aa3b2"
-ACCENT = "#4caf50"
-ACCENT_DARK = "#388e3c"
+BG = "#0c0e17"
+PANEL = "#151827"
+FG = "#eef0ff"
+MUTED = "#9aa3c7"
+ACCENT = "#7c5cff"
+ACCENT_DARK = "#5f43d6"
+ACCENT2 = "#38e1c6"
+
+# 导航分组：(分组名, [(页面 key, 图标), ...])；key 对应 i18n tab_<key>
+NAV_GROUPS = [
+    ("游玩", [("home", "⌂"), ("launch", "▶"), ("lan", "◉"),
+              ("servers", "▦")]),
+    ("内容", [("modpack", "▣"), ("content", "❖"), ("datapacks", "▤"),
+              ("screenshots", "▧")]),
+    ("管理", [("instances", "⬢"), ("worlds", "⬣"), ("account", "●"),
+              ("download", "⬇")]),
+    ("工具", [("crash", "✚"), ("options", "⚙"), ("logs", "☰"),
+              ("performance", "▲"), ("update", "↻")]),
+]
+
+
+def _lerp_color(c1: str, c2: str, t: float) -> str:
+    rgb1 = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    rgb2 = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(
+        f"{round(a + (b - a) * t):02x}" for a, b in zip(rgb1, rgb2))
+
+
+class GradientButton(tk.Canvas if tk else object):
+    """紫→青渐变大按钮（Canvas 自绘，圆角）。"""
+
+    def __init__(self, master, text, command, width=230, height=54,
+                 color1=ACCENT, color2=ACCENT2, font=None, bg=BG):
+        super().__init__(master, width=width, height=height, bg=bg,
+                         highlightthickness=0, borderwidth=0,
+                         cursor="hand2")
+        self._text, self._command = text, command
+        self._bw, self._bh = width, height
+        self._c1, self._c2 = color1, color2
+        self._font = font or ("TkDefaultFont", 14, "bold")
+        self._state = "normal"
+        self._hover = False
+        self.bind("<Button-1>", self._click)
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self._draw()
+
+    def configure(self, cnf=None, **kw):  # 兼容 _set_busy 的 state 切换
+        if cnf and isinstance(cnf, dict):
+            kw.update(cnf)
+        state = kw.pop("state", None)
+        if state is not None:
+            self._state = state
+            super().configure(cursor="hand2" if state == "normal" else "")
+            self._draw()
+        if kw:
+            super().configure(**kw)
+
+    config = configure
+
+    def set_colors(self, color1, color2, bg):
+        self._c1, self._c2 = color1, color2
+        super().configure(bg=bg)
+        self._draw()
+
+    def _set_hover(self, hover):
+        self._hover = hover
+        self._draw()
+
+    def _click(self, _event):
+        if self._state == "normal" and self._command:
+            self._command()
+
+    def _draw(self):
+        self.delete("all")
+        w, h, r = self._bw, self._bh, 14
+        disabled = self._state != "normal"
+        c1 = "#3a3f55" if disabled else self._c1
+        c2 = "#2c3044" if disabled else self._c2
+        if self._hover and not disabled:
+            c1 = _lerp_color(c1, "#ffffff", 0.14)
+            c2 = _lerp_color(c2, "#ffffff", 0.14)
+        # 横向渐变：逐列画线，再用圆角遮罩近似（四角画 bg 色弧）
+        for x in range(w):
+            color = _lerp_color(c1, c2, x / max(w - 1, 1))
+            # 圆角：上下内缩
+            inset = 0
+            if x < r:
+                inset = r - int((r * r - (r - x) ** 2) ** 0.5)
+            elif x >= w - r:
+                dx = x - (w - r - 1)
+                inset = r - int((r * r - dx * dx) ** 0.5)
+            self.create_line(x, inset, x, h - inset, fill=color)
+        self.create_text(w / 2, h / 2, text=self._text,
+                         fill="#8b93b8" if disabled else "white",
+                         font=self._font)
 
 
 class LauncherApp:
@@ -35,10 +136,15 @@ class LauncherApp:
         self.profile: AuthProfile | None = None
         self.events: queue.Queue = queue.Queue()
         self.busy = False
+        self._pages: dict[str, object] = {}
+        self._page_titles: dict[str, str] = {}
+        self._nav_items: dict[str, dict] = {}
+        self._current_page = ""
+        self._font_family = self._pick_font()
 
         root.title(self._t("app_title"))
-        root.geometry("920x640")
-        root.minsize(760, 520)
+        root.geometry("1180x740")
+        root.minsize(980, 620)
         root.configure(bg=BG)
         self._styles()
         self._build()
@@ -46,7 +152,24 @@ class LauncherApp:
         self.refresh_versions()
         self._detect_java_async()
 
-    # ---------- 样式与布局 ----------
+    def _pick_font(self) -> str:
+        try:
+            from tkinter import font as tkfont
+            families = set(tkfont.families(self.root))
+        except Exception:
+            return "TkDefaultFont"
+        for name in ("Microsoft YaHei UI", "PingFang SC",
+                     "Noto Sans CJK SC", "WenQuanYi Micro Hei",
+                     "DejaVu Sans"):
+            if name in families:
+                return name
+        return "TkDefaultFont"
+
+    def _font(self, size=10, bold=False):
+        return (self._font_family, size, "bold") if bold \
+            else (self._font_family, size)
+
+    # ---------- 样式 ----------
     def _styles(self) -> None:
         from . import experience
         palette = experience.Theme.from_config(self.cfg).palette()
@@ -58,184 +181,547 @@ class LauncherApp:
         except Exception:
             pass
         style.configure(".", background=bg, foreground=fg,
-                        font=("TkDefaultFont", 10))
+                        font=self._font(10), borderwidth=0)
+        style.configure("TFrame", background=bg)
         style.configure("Panel.TFrame", background=panel)
+        style.configure("Card.TFrame", background=panel)
         style.configure("TLabel", background=bg, foreground=fg)
+        style.configure("Card.TLabel", background=panel, foreground=fg)
         style.configure("Muted.TLabel", background=bg,
                         foreground=palette["muted"])
+        style.configure("CardMuted.TLabel", background=panel,
+                        foreground=palette["muted"])
         style.configure("Title.TLabel", background=bg, foreground=fg,
-                        font=("TkDefaultFont", 18, "bold"))
+                        font=self._font(19, bold=True))
+        style.configure("Heading.TLabel", background=bg, foreground=fg,
+                        font=self._font(12, bold=True))
+        style.configure("CardHeading.TLabel", background=panel,
+                        foreground=fg, font=self._font(12, bold=True))
+        style.configure("Section.TLabel", background=panel,
+                        foreground=palette.get("accent2", ACCENT2),
+                        font=self._font(9, bold=True))
+        style.configure("Stat.TLabel", background=panel, foreground=fg,
+                        font=self._font(13, bold=True))
         style.configure("TEntry", fieldbackground=palette["field"],
-                        foreground=fg, insertcolor=fg, borderwidth=0)
+                        foreground=fg, insertcolor=fg, borderwidth=1,
+                        bordercolor=palette.get("border", panel),
+                        lightcolor=palette["field"],
+                        darkcolor=palette["field"], padding=(8, 5))
+        style.map("TEntry", bordercolor=[("focus", palette["accent"])])
         style.configure("TCombobox", fieldbackground=palette["field"],
-                        foreground=fg, arrowcolor=fg, borderwidth=0)
-        style.configure("TCheckbutton", background=bg, foreground=fg)
+                        foreground=fg, arrowcolor=palette["muted"],
+                        background=palette["field"], borderwidth=1,
+                        bordercolor=palette.get("border", panel),
+                        lightcolor=palette["field"],
+                        darkcolor=palette["field"], padding=(8, 4))
+        style.map("TCombobox",
+                  fieldbackground=[("readonly", palette["field"])],
+                  foreground=[("readonly", fg)],
+                  bordercolor=[("focus", palette["accent"])])
+        style.configure("TCheckbutton", background=bg, foreground=fg,
+                        indicatorbackground=palette["field"],
+                        indicatorforeground=palette["accent"])
+        style.configure("Card.TCheckbutton", background=panel,
+                        foreground=fg,
+                        indicatorbackground=palette["field"],
+                        indicatorforeground=palette["accent"])
+        style.configure("TRadiobutton", background=bg, foreground=fg,
+                        indicatorbackground=palette["field"],
+                        indicatorforeground=palette["accent"])
         style.configure("TButton", background=palette["button"],
-                        foreground=fg, borderwidth=0, padding=(10, 6))
-        style.map("TButton", background=[("active",
-                                           palette["button_active"]),
-                                         ("disabled", palette["field"])])
+                        foreground=fg, borderwidth=0, padding=(12, 7),
+                        font=self._font(10))
+        style.map("TButton",
+                  background=[("active", palette["button_active"]),
+                              ("disabled", palette["field"])],
+                  foreground=[("disabled", palette["muted"])])
         style.configure("Accent.TButton", background=palette["accent"],
-                        foreground="white",
-                        font=("TkDefaultFont", 12, "bold"), padding=(18, 10))
+                        foreground="white", font=self._font(12, bold=True),
+                        padding=(20, 11))
         style.map("Accent.TButton",
                   background=[("active", palette["accent_dark"]),
                               ("disabled", palette["field"])])
+        style.configure("Ghost.TButton", background=panel,
+                        foreground=palette.get("accent2", ACCENT2),
+                        borderwidth=0, padding=(12, 7))
+        style.map("Ghost.TButton",
+                  background=[("active", palette["button"])])
         style.configure("Horizontal.TProgressbar",
                         background=palette["accent"],
-                        troughcolor=palette["field"], borderwidth=0)
-        style.configure("Horizontal.TScale", background=bg,
+                        troughcolor=palette["field"], borderwidth=0,
+                        bordercolor=palette["panel"],
+                        lightcolor=palette["field"],
+                        darkcolor=palette["field"], thickness=8)
+        style.configure("Horizontal.TScale",
+                        background=palette["button_active"],
+                        troughcolor=palette["field"],
+                        bordercolor=panel, lightcolor=panel,
+                        darkcolor=panel, sliderlength=16)
+        style.configure("TScale", background=bg,
                         troughcolor=palette["field"])
+        style.configure("Vertical.TScrollbar",
+                        background=palette["button"],
+                        troughcolor=bg, borderwidth=0, arrowsize=0,
+                        width=8)
+        style.configure("Horizontal.TScrollbar",
+                        background=palette["button"],
+                        troughcolor=bg, borderwidth=0, arrowsize=0,
+                        width=8)
+        style.configure("TSeparator", background=palette.get("border",
+                                                             panel))
         style.configure("TNotebook", background=bg, borderwidth=0)
         style.configure("TNotebook.Tab", background=palette["button"],
                         foreground=fg, padding=(14, 6))
         style.map("TNotebook.Tab", background=[("selected", panel)])
 
+    # ---------- 外壳：侧栏 + 顶栏 + 页面区 + 状态栏 ----------
     def _build(self) -> None:
         tk, ttk = self.tk, self.ttk
         root = self.root
-        header = ttk.Frame(root)
-        header.pack(fill="x", padx=16, pady=(14, 4))
-        ttk.Label(header, text="⛏  " + self._t("app_title"), style="Title.TLabel").pack(side="left")
-        self.login_status = ttk.Label(header, text=self._t("not_logged_in"), style="Muted.TLabel")
-        self.login_status.pack(side="right")
+        palette = self._palette
+        root.columnconfigure(1, weight=1)
+        root.rowconfigure(0, weight=1)
 
-        notebook = ttk.Notebook(root)
-        notebook.pack(fill="both", expand=True, padx=16, pady=8)
-        self._build_home_tab(notebook)
-        tab_launch = ttk.Frame(notebook)
-        notebook.add(tab_launch, text=self._t("tab_launch"))
-        body = ttk.Frame(tab_launch)
-        body.pack(fill="both", expand=True, pady=8)
-        left = ttk.Frame(body)
-        left.pack(side="left", fill="y", padx=(0, 14))
-        right = ttk.Frame(body)
-        right.pack(side="left", fill="both", expand=True)
+        # 左侧导航栏
+        self._sidebar = tk.Frame(root, width=198,
+                                 bg=palette.get("sidebar", BG))
+        self._sidebar.grid(row=0, column=0, sticky="nsew")
+        self._sidebar.grid_propagate(False)
+        self._build_sidebar_head()
 
-        # 左：版本
-        ttk.Label(left, text=self._t("game_version")).pack(anchor="w")
+        # 右侧主区
+        main = ttk.Frame(root)
+        main.grid(row=0, column=1, sticky="nsew")
+        main.columnconfigure(0, weight=1)
+        main.rowconfigure(1, weight=1)
+
+        topbar = ttk.Frame(main)
+        topbar.grid(row=0, column=0, sticky="ew", padx=22, pady=(16, 2))
+        self._page_title = ttk.Label(topbar, text="",
+                                     style="Title.TLabel")
+        self._page_title.pack(side="left")
+        self._login_badge = tk.Frame(
+            topbar, bg=palette["panel"],
+            highlightbackground=palette.get("border", PANEL),
+            highlightthickness=1)
+        self._login_badge.pack(side="right")
+        self._login_dot = tk.Label(self._login_badge, text="●",
+                                   bg=palette["panel"],
+                                   fg=palette["muted"],
+                                   font=self._font(8))
+        self._login_dot.pack(side="left", padx=(10, 4), pady=5)
+        self.login_status = tk.Label(
+            self._login_badge, text=self._t("not_logged_in"),
+            bg=palette["panel"], fg=palette["muted"],
+            font=self._font(9))
+        self.login_status.pack(side="left", padx=(0, 12), pady=5)
+
+        # 页面宿主：各 _build_*_tab 以 notebook.add(tab, text=) 注册
+        host = ttk.Frame(main)
+        host.grid(row=1, column=0, sticky="nsew", padx=22, pady=(8, 6))
+        host.columnconfigure(0, weight=1)
+        host.rowconfigure(0, weight=1)
+        self._host = host
+        host.add = self._register_page  # type: ignore[attr-defined]
+
+        # 底部状态栏
+        statusbar = tk.Frame(main, bg=palette.get("sidebar", BG),
+                             height=28)
+        statusbar.grid(row=2, column=0, sticky="ew")
+        statusbar.grid_propagate(False)
+        from . import __version__
+        self._status_left = tk.Label(
+            statusbar, text="✦ Aetheris", bg=palette.get("sidebar", BG),
+            fg=palette["muted"], font=self._font(9))
+        self._status_left.pack(side="left", padx=14)
+        self._status_right = tk.Label(
+            statusbar, text=f"v{__version__}",
+            bg=palette.get("sidebar", BG), fg=palette["muted"],
+            font=self._font(9))
+        self._status_right.pack(side="right", padx=14)
+        self._statusbar = statusbar
+
+        # 注册全部页面（内容逻辑不变）
+        self._build_home_tab(host)
+        self._build_launch_tab(host)
+        self._build_content_tab(host)
+        self._build_instances_tab(host)
+        self._build_backup_tab(host)
+        self._build_servers_tab(host)
+        self._build_crash_tab(host)
+        self._build_screenshots_tab(host)
+        self._build_options_tab(host)
+        self._build_datapacks_tab(host)
+        self._build_modpack_tab(host)
+        self._build_download_tab(host)
+        self._build_account_tab(host)
+        self._build_logs_tab(host)
+        self._build_performance_tab(host)
+        self._build_update_tab(host)
+        self._build_lan_tab(host)
+
+        self._build_nav()
+        self.show_page("home")
+        self._apply_theme()
+
+    def _build_sidebar_head(self) -> None:
+        tk = self.tk
+        palette = self._palette
+        sidebar_bg = palette.get("sidebar", BG)
+        head = tk.Frame(self._sidebar, bg=sidebar_bg)
+        head.pack(fill="x", padx=16, pady=(8, 0))
+        self._logo = tk.Canvas(head, width=42, height=42, bg=sidebar_bg,
+                               highlightthickness=0)
+        self._logo.pack(side="left")
+        self._draw_logo()
+        name_box = tk.Frame(head, bg=sidebar_bg)
+        name_box.pack(side="left", padx=(10, 0))
+        self._brand_label = tk.Label(name_box, text="Aetheris",
+                                     bg=sidebar_bg, fg=palette["fg"],
+                                     font=self._font(16, bold=True))
+        self._brand_label.pack(anchor="w")
+        from . import __version__
+        self._brand_sub = tk.Label(
+            name_box, text=f"以太启动器 · v{__version__}",
+            bg=sidebar_bg, fg=palette["muted"], font=self._font(8))
+        self._brand_sub.pack(anchor="w")
+        # 渐变分隔线
+        self._logo_line = tk.Canvas(self._sidebar, height=2,
+                                    bg=sidebar_bg,
+                                    highlightthickness=0)
+        self._logo_line.pack(fill="x", padx=16, pady=(6, 2))
+        self._logo_line.bind("<Configure>",
+                             lambda _e: self._draw_logo_line())
+
+    def _draw_logo(self) -> None:
+        """Canvas 绘制以太星芒：菱形 + 四芒星 + 中心光点。"""
+        palette = self._palette
+        c = self._logo
+        c.configure(bg=palette.get("sidebar", BG))
+        c.delete("all")
+        accent, accent2 = palette["accent"], palette.get("accent2",
+                                                         ACCENT2)
+        # 外菱形（渐变感：左右两半不同色）
+        c.create_polygon(21, 2, 40, 21, 21, 21, fill=accent, outline="")
+        c.create_polygon(21, 2, 2, 21, 21, 21,
+                         fill=_lerp_color(accent, accent2, 0.45),
+                         outline="")
+        c.create_polygon(2, 21, 21, 40, 21, 21, fill=accent2, outline="")
+        c.create_polygon(40, 21, 21, 40, 21, 21,
+                         fill=_lerp_color(accent, accent2, 0.7),
+                         outline="")
+        # 四芒星（深色镂空）
+        c.create_polygon(21, 10, 23.5, 18.5, 32, 21, 23.5, 23.5,
+                         21, 32, 18.5, 23.5, 10, 21, 18.5, 18.5,
+                         fill=palette.get("sidebar", BG), outline="")
+        c.create_oval(19, 19, 23, 23, fill="white", outline="")
+
+    def _draw_logo_line(self) -> None:
+        palette = self._palette
+        c = self._logo_line
+        width = max(c.winfo_width(), 2)
+        c.configure(bg=palette.get("sidebar", BG))
+        c.delete("all")
+        for x in range(width):
+            color = _lerp_color(palette["accent"],
+                                palette.get("accent2", ACCENT2),
+                                x / max(width - 1, 1))
+            c.create_line(x, 0, x, 2, fill=color)
+
+    def _register_page(self, frame, text="") -> None:
+        key = ""
+        for name in ("home", "launch", "content", "instances", "worlds",
+                     "servers", "crash", "screenshots", "options",
+                     "datapacks", "modpack", "download", "account",
+                     "logs", "performance", "update", "lan"):
+            if text == self._t(f"tab_{name}"):
+                key = name
+                break
+        if not key:
+            key = f"page{len(self._pages)}"
+        frame.grid(row=0, column=0, sticky="nsew")
+        frame.grid_remove()
+        try:
+            frame.configure(padding=(2, 2))
+        except Exception:
+            pass
+        self._pages[key] = frame
+        self._page_titles[key] = text or key
+
+    def _build_nav(self) -> None:
+        tk, ttk = self.tk, self.ttk
+        palette = self._palette
+        sidebar_bg = palette.get("sidebar", BG)
+        canvas = tk.Canvas(self._sidebar, bg=sidebar_bg,
+                           highlightthickness=0, borderwidth=0)
+        canvas.pack(fill="both", expand=True, padx=(8, 4), pady=(0, 4))
+        inner = tk.Frame(canvas, bg=sidebar_bg)
+        window = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _e: canvas.configure(
+            scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(
+            window, width=e.width))
+
+        def _wheel(event):
+            canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        canvas.bind("<MouseWheel>", _wheel)
+        inner.bind("<MouseWheel>", _wheel)
+        self._nav_canvas, self._nav_inner = canvas, inner
+
+        for group_name, items in NAV_GROUPS:
+            header = tk.Label(inner, text=group_name, bg=sidebar_bg,
+                              fg=palette["muted"], font=self._font(8,
+                                                                   bold=True),
+                              anchor="w")
+            header.pack(fill="x", padx=(12, 0), pady=(6, 2))
+            header.bind("<MouseWheel>", _wheel)
+            for key, icon in items:
+                if key not in self._pages:
+                    continue
+                item = tk.Frame(inner, bg=sidebar_bg, cursor="hand2")
+                item.pack(fill="x", pady=0)
+                bar = tk.Frame(item, width=3, bg=sidebar_bg)
+                bar.pack(side="left", fill="y")
+                icon_label = tk.Label(item, text=icon, width=2,
+                                      bg=sidebar_bg,
+                                      fg=palette["muted"],
+                                      font=self._font(10))
+                icon_label.pack(side="left", padx=(8, 2), pady=3)
+                text_label = tk.Label(
+                    item, text=self._page_titles.get(key, key),
+                    bg=sidebar_bg, fg=palette["muted"],
+                    font=self._font(10), anchor="w")
+                text_label.pack(side="left", pady=3)
+                self._nav_items[key] = {"frame": item, "bar": bar,
+                                        "icon": icon_label,
+                                        "text": text_label}
+                for widget in (item, bar, icon_label, text_label):
+                    widget.bind("<Button-1>",
+                                lambda _e, k=key: self.show_page(k))
+                    widget.bind("<Enter>",
+                                lambda _e, k=key: self._nav_hover(k,
+                                                                  True))
+                    widget.bind("<Leave>",
+                                lambda _e, k=key: self._nav_hover(k,
+                                                                  False))
+                    widget.bind("<MouseWheel>", _wheel)
+
+    def _nav_hover(self, key: str, hover: bool) -> None:
+        if key == self._current_page:
+            return
+        palette = self._palette
+        bg = palette.get("nav_hover", palette["panel"]) if hover \
+            else palette.get("sidebar", BG)
+        item = self._nav_items.get(key)
+        if not item:
+            return
+        for part in ("frame", "icon", "text"):
+            item[part].configure(bg=bg)
+        item["bar"].configure(bg=bg)
+        item["text"].configure(
+            fg=palette["fg"] if hover else palette["muted"])
+
+    def _refresh_nav(self) -> None:
+        palette = self._palette
+        sidebar_bg = palette.get("sidebar", BG)
+        for key, item in self._nav_items.items():
+            selected = key == self._current_page
+            bg = palette.get("nav_active", palette["panel"]) \
+                if selected else sidebar_bg
+            item["frame"].configure(bg=bg)
+            item["bar"].configure(
+                bg=palette.get("accent2", ACCENT2) if selected
+                else sidebar_bg)
+            item["icon"].configure(
+                bg=bg, fg=palette.get("accent2", ACCENT2) if selected
+                else palette["muted"])
+            item["text"].configure(
+                bg=bg, fg=palette["fg"] if selected
+                else palette["muted"],
+                font=self._font(10, bold=selected))
+
+    def show_page(self, key: str) -> None:
+        if key not in self._pages:
+            return
+        for page_key, frame in self._pages.items():
+            if page_key == key:
+                frame.grid()
+            else:
+                frame.grid_remove()
+        self._current_page = key
+        self._page_title.configure(
+            text=self._page_titles.get(key, key))
+        self._refresh_nav()
+
+    # ---------- 卡片助手 ----------
+    def _card(self, parent, title: str = "", expand=False):
+        """面板色卡片（描边），返回 (外框, 内容框)。"""
+        tk, ttk = self.tk, self.ttk
+        palette = self._palette
+        outer = tk.Frame(parent, bg=palette["panel"],
+                         highlightbackground=palette.get("border",
+                                                         PANEL),
+                         highlightthickness=1)
+        inner = ttk.Frame(outer, style="Card.TFrame")
+        inner.pack(fill="both", expand=True, padx=16, pady=10)
+        if title:
+            ttk.Label(inner, text=title,
+                      style="CardHeading.TLabel").pack(anchor="w",
+                                                       pady=(0, 6))
+        return outer, inner
+
+    def _card_label(self, parent, text="", muted=False, **kw):
+        style = "CardMuted.TLabel" if muted else "Card.TLabel"
+        return self.ttk.Label(parent, text=text, style=style, **kw)
+
+    # ---------- 启动页 ----------
+    def _build_launch_tab(self, host) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = ttk.Frame(host)
+        host.add(tab, text=self._t("tab_launch"))
+        tab.columnconfigure(0, weight=0)
+        tab.columnconfigure(1, weight=1)
+        tab.rowconfigure(0, weight=1)
+
+        left = ttk.Frame(tab)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        right = ttk.Frame(tab)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure(1, weight=1)
+
+        # 左卡 1：版本与加载器
+        card, body = self._card(left, "版本与加载器")
+        card.pack(fill="x", pady=(0, 10))
+        self._card_label(body, self._t("game_version"),
+                         muted=True).pack(anchor="w")
         self.version_var = tk.StringVar(value=self.cfg.selected_version)
-        self.version_box = ttk.Combobox(left, textvariable=self.version_var,
-                                        width=26, state="readonly")
-        self.version_box.pack(anchor="w", pady=(4, 6))
+        self.version_box = ttk.Combobox(body,
+                                        textvariable=self.version_var,
+                                        width=24, state="readonly")
+        self.version_box.pack(anchor="w", fill="x", pady=(4, 6))
         self.snapshot_var = tk.BooleanVar(value=self.cfg.show_snapshots)
-        ttk.Checkbutton(left, text=self._t("show_snapshots"), variable=self.snapshot_var,
-                        command=self._apply_version_filter).pack(anchor="w")
-        ttk.Button(left, text=self._t("refresh_versions"),
-                   command=lambda: self.refresh_versions(force=True)).pack(
-                       anchor="w", pady=(6, 14))
-        self.java_label = ttk.Label(left, text="Java：检测中…", style="Muted.TLabel",
-                                    wraplength=210)
-        self.java_label.pack(anchor="w", pady=(0, 8))
-        java_row = ttk.Frame(left)
-        java_row.pack(anchor="w", pady=(0, 14))
+        ttk.Checkbutton(body, text=self._t("show_snapshots"),
+                        style="Card.TCheckbutton",
+                        variable=self.snapshot_var,
+                        command=self._apply_version_filter).pack(
+                            anchor="w", pady=(2, 0))
+        ttk.Button(body, text=self._t("refresh_versions"),
+                   command=lambda: self.refresh_versions(
+                       force=True)).pack(anchor="w", pady=(6, 8))
+        self.java_label = self._card_label(
+            body, "Java：检测中…", muted=True, wraplength=230)
+        self.java_label.pack(anchor="w", pady=(0, 6))
+        java_row = ttk.Frame(body, style="Card.TFrame")
+        java_row.pack(anchor="w", pady=(0, 10))
         self.java_major_var = tk.StringVar(value="21")
-        ttk.Combobox(java_row, textvariable=self.java_major_var, width=5,
-                     state="readonly",
+        ttk.Combobox(java_row, textvariable=self.java_major_var,
+                     width=5, state="readonly",
                      values=["8", "17", "21"]).pack(side="left")
         ttk.Button(java_row, text=self._t("download_java"),
-                   command=self.download_java_async).pack(side="left",
-                                                          padx=(6, 0))
-
-        # 左：加载器
-        ttk.Label(left, text=self._t("mod_loader")).pack(anchor="w")
+                   command=self.download_java_async).pack(
+                       side="left", padx=(6, 0))
+        self._card_label(body, self._t("mod_loader"),
+                         muted=True).pack(anchor="w")
         self.loader_var = tk.StringVar(value=self.cfg.loader or "vanilla")
-        ttk.Combobox(left, textvariable=self.loader_var, width=26,
+        ttk.Combobox(body, textvariable=self.loader_var, width=24,
                      state="readonly",
-                     values=["vanilla", "fabric", "forge",
-                             "neoforge", "quilt", "optifine",
-                             "liteloader"]).pack(anchor="w", pady=(4, 4))
-        ttk.Label(left, text=self._t("loader_version_hint"),
-                  style="Muted.TLabel").pack(anchor="w")
-        self.loader_version_var = tk.StringVar(value=self.cfg.loader_version)
-        ttk.Entry(left, textvariable=self.loader_version_var,
-                  width=28).pack(anchor="w", pady=(2, 6))
-        ttk.Button(left, text=self._t("install_loader"),
-                   command=self.install_loader_async).pack(anchor="w",
-                                                           pady=(0, 14))
+                     values=["vanilla", "fabric", "forge", "neoforge",
+                             "quilt", "optifine",
+                             "liteloader"]).pack(anchor="w", fill="x",
+                                                 pady=(4, 4))
+        self._card_label(body, self._t("loader_version_hint"),
+                         muted=True).pack(anchor="w")
+        self.loader_version_var = tk.StringVar(
+            value=self.cfg.loader_version)
+        ttk.Entry(body, textvariable=self.loader_version_var).pack(
+            anchor="w", fill="x", pady=(2, 6))
+        ttk.Button(body, text=self._t("install_loader"),
+                   command=self.install_loader_async).pack(anchor="w")
 
-        # 左：登录
-        ttk.Label(left, text=self._t("ms_login")).pack(anchor="w")
-        ttk.Label(left, text="Azure Client ID（见 README）",
-                  style="Muted.TLabel").pack(anchor="w", pady=(6, 2))
+        # 左卡 2：账号
+        card2, body2 = self._card(left, self._t("ms_login"))
+        card2.pack(fill="x")
+        self._card_label(body2, "Azure Client ID（见 README）",
+                         muted=True).pack(anchor="w", pady=(0, 2))
         self.client_id_var = tk.StringVar(value=self.cfg.client_id)
-        ttk.Entry(left, textvariable=self.client_id_var, width=28).pack(anchor="w")
-        ttk.Button(left, text=self._t("login_ms"),
-                   command=self.login_async).pack(anchor="w", pady=(8, 4))
-        ttk.Label(left, text="未配置 Client ID 时无法登录；\n本启动器不支持离线/盗版启动。",
-                  style="Muted.TLabel", wraplength=210).pack(anchor="w")
+        ttk.Entry(body2, textvariable=self.client_id_var).pack(
+            anchor="w", fill="x")
+        ttk.Button(body2, text=self._t("login_ms"),
+                   command=self.login_async).pack(anchor="w",
+                                                  pady=(8, 5))
+        self._card_label(
+            body2,
+            "未配置 Client ID 无法登录；不支持离线/盗版启动。",
+            muted=True, wraplength=240).pack(anchor="w")
 
-        # 右：设置
-        ttk.Label(right, text=self._t("settings")).pack(anchor="w")
-        mem_row = ttk.Frame(right)
-        mem_row.pack(fill="x", pady=(6, 2))
-        ttk.Label(mem_row, text=self._t("memory")).pack(side="left")
+        # 右卡 1：设置
+        card3, body3 = self._card(right, self._t("settings"))
+        card3.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        mem_row = ttk.Frame(body3, style="Card.TFrame")
+        mem_row.pack(fill="x", pady=(0, 2))
+        self._card_label(mem_row, self._t("memory")).pack(side="left")
         self.memory_var = tk.IntVar(value=self.cfg.memory_mb)
-        self.memory_label = ttk.Label(mem_row, text=f"{self.cfg.memory_mb} MB")
+        self.memory_label = self._card_label(
+            mem_row, f"{self.cfg.memory_mb} MB")
         self.memory_label.pack(side="right")
-        scale = ttk.Scale(right, from_=512, to=16384, variable=self.memory_var,
-                          command=self._on_memory)
-        scale.pack(fill="x")
-
-        ttk.Label(right, text=self._t("game_dir")).pack(anchor="w", pady=(10, 2))
-        dir_row = ttk.Frame(right)
+        ttk.Scale(body3, from_=512, to=16384, variable=self.memory_var,
+                  command=self._on_memory).pack(fill="x")
+        self._card_label(body3, self._t("game_dir")).pack(
+            anchor="w", pady=(12, 2))
+        dir_row = ttk.Frame(body3, style="Card.TFrame")
         dir_row.pack(fill="x")
         self.game_dir_var = tk.StringVar(value=self.cfg.game_dir)
         ttk.Entry(dir_row, textvariable=self.game_dir_var).pack(
             side="left", fill="x", expand=True)
-        ttk.Button(dir_row, text=self._t("browse"), command=self._browse_dir).pack(
-            side="left", padx=(6, 0))
-
-        ttk.Label(right, text=self._t("java_path")).pack(anchor="w", pady=(10, 2))
+        ttk.Button(dir_row, text=self._t("browse"),
+                   command=self._browse_dir).pack(side="left",
+                                                  padx=(8, 0))
+        self._card_label(body3, self._t("java_path")).pack(
+            anchor="w", pady=(12, 2))
         self.java_var = tk.StringVar(value=self.cfg.java_path)
-        ttk.Entry(right, textvariable=self.java_var).pack(fill="x")
-
-        ttk.Label(right, text=self._t("extra_jvm")).pack(anchor="w", pady=(10, 2))
+        ttk.Entry(body3, textvariable=self.java_var).pack(fill="x")
+        self._card_label(body3, self._t("extra_jvm")).pack(
+            anchor="w", pady=(12, 2))
         self.jvm_var = tk.StringVar(value=self.cfg.jvm_args)
-        ttk.Entry(right, textvariable=self.jvm_var).pack(fill="x")
+        ttk.Entry(body3, textvariable=self.jvm_var).pack(fill="x")
 
-        btn_row = ttk.Frame(right)
-        btn_row.pack(fill="x", pady=(16, 8))
-        self.install_btn = ttk.Button(btn_row, text=self._t("install_repair"),
+        # 右卡 2：操作 + 进度 + 日志
+        card4, body4 = self._card(right)
+        card4.grid(row=1, column=0, sticky="nsew")
+        body4.columnconfigure(0, weight=1)
+        body4.rowconfigure(3, weight=1)
+        btn_row = ttk.Frame(body4, style="Card.TFrame")
+        btn_row.grid(row=0, column=0, sticky="ew")
+        self.install_btn = ttk.Button(btn_row,
+                                      text=self._t("install_repair"),
                                       command=self.install_async)
-        self.install_btn.pack(side="left")
-        self.launch_btn = ttk.Button(btn_row, text=self._t("launch_game"),
-                                     style="Accent.TButton",
-                                     command=self.launch_async)
+        self.install_btn.pack(side="left", pady=6)
+        palette = self._palette
+        self.launch_btn = GradientButton(
+            btn_row, self._t("launch_game"), self.launch_async,
+            color1=palette["accent"],
+            color2=palette.get("accent2", ACCENT2),
+            font=self._font(14, bold=True), bg=palette["panel"])
         self.launch_btn.pack(side="right")
-
-        self.progress = ttk.Progressbar(right, mode="determinate", maximum=100)
-        self.progress.pack(fill="x", pady=(4, 4))
-        self.progress_label = ttk.Label(right, text=self._t("ready"), style="Muted.TLabel")
-        self.progress_label.pack(anchor="w")
-
-        ttk.Label(right, text=self._t("log")).pack(anchor="w", pady=(10, 2))
-        log_frame = ttk.Frame(right)
-        log_frame.pack(fill="both", expand=True)
-        self.log_text = tk.Text(log_frame, height=10, bg="#14171c", fg="#c9d1d9",
-                                insertbackground=FG, borderwidth=0,
-                                font=("TkFixedFont", 9), state="disabled")
-        scrollbar = ttk.Scrollbar(log_frame, command=self.log_text.yview)
+        self.progress = ttk.Progressbar(body4, mode="determinate",
+                                        maximum=100)
+        self.progress.grid(row=1, column=0, sticky="ew", pady=(10, 4))
+        self.progress_label = self._card_label(
+            body4, self._t("ready"), muted=True)
+        self.progress_label.grid(row=2, column=0, sticky="w")
+        log_frame = ttk.Frame(body4, style="Card.TFrame")
+        log_frame.grid(row=3, column=0, sticky="nsew", pady=(8, 0))
+        self.log_text = tk.Text(
+            log_frame, height=8, bg=palette["log_bg"],
+            fg=palette["log_fg"], insertbackground=palette["fg"],
+            borderwidth=0, highlightthickness=0,
+            font=("TkFixedFont", 9), state="disabled")
+        scrollbar = ttk.Scrollbar(log_frame,
+                                  command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=scrollbar.set)
         self.log_text.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
-
-        self._build_content_tab(notebook)
-        self._build_instances_tab(notebook)
-        self._build_backup_tab(notebook)
-        self._build_servers_tab(notebook)
-        self._build_crash_tab(notebook)
-        self._build_screenshots_tab(notebook)
-        self._build_options_tab(notebook)
-        self._build_datapacks_tab(notebook)
-        self._build_modpack_tab(notebook)
-        self._build_download_tab(notebook)
-        self._build_account_tab(notebook)
-        self._build_logs_tab(notebook)
-        self._build_performance_tab(notebook)
-        self._build_update_tab(notebook)
-        self._build_lan_tab(notebook)
-        self._apply_theme()
 
     # ---------- 小工具 ----------
     def log(self, message: str) -> None:
@@ -267,6 +753,8 @@ class LauncherApp:
                 elif kind == "login":
                     self.profile = payload
                     self.login_status.configure(text=f"已登录：{payload.name}")
+                    self._login_dot.configure(
+                        fg=self._palette.get("accent2", ACCENT2))
                 elif kind == "java":
                     self.java_label.configure(text=payload)
                 elif kind == "busy":
@@ -674,67 +1162,93 @@ class LauncherApp:
         from . import experience
         tab = ttk.Frame(notebook)
         notebook.add(tab, text=self._t("tab_home"))
-        self.home_bg_label = ttk.Label(tab)
-        self.home_bg_label.pack(fill="x", pady=(6, 0))
-        self.home_announcement = ttk.Label(
-            tab, text="公告加载中…", style="Muted.TLabel", wraplength=860,
+        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=1)
+        tab.rowconfigure(1, weight=1)
+
+        # 顶部横幅卡：公告 + 统计 + 快捷启动
+        hero, hero_body = self._card(tab)
+        hero.grid(row=0, column=0, columnspan=2, sticky="ew",
+                  pady=(0, 12))
+        self.home_bg_label = ttk.Label(hero_body, style="Card.TLabel")
+        self.home_bg_label.pack(fill="x")
+        ttk.Label(hero_body, text="✦ 公告", style="Section.TLabel").pack(
+            anchor="w")
+        self.home_announcement = self._card_label(
+            hero_body, "公告加载中…", muted=True, wraplength=820,
             justify="left")
-        self.home_announcement.pack(anchor="w", pady=(6, 4))
-        self.home_stats = ttk.Label(tab, text="", wraplength=860)
-        self.home_stats.pack(anchor="w")
-        row = ttk.Frame(tab)
-        row.pack(fill="both", expand=True, pady=(8, 4))
-        left = ttk.Frame(row)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        ttk.Label(left, text="最近游玩").pack(anchor="w")
+        self.home_announcement.pack(anchor="w", pady=(4, 8))
+        hero_row = ttk.Frame(hero_body, style="Card.TFrame")
+        hero_row.pack(fill="x")
+        self.home_stats = ttk.Label(hero_row, text="",
+                                    style="Stat.TLabel")
+        self.home_stats.pack(side="left")
+        ttk.Button(hero_row, text="▶ 前往启动",
+                   style="Accent.TButton",
+                   command=lambda: self.show_page("launch")).pack(
+                       side="right")
+
+        # 中排：最近游玩 / 实例 卡片
+        card_l, body_l = self._card(tab, "最近游玩")
+        card_l.grid(row=1, column=0, sticky="nsew", padx=(0, 6),
+                    pady=(0, 12))
         self.home_recent = tk.Listbox(
-            left, height=8, bg="#14171c", fg=FG, borderwidth=0,
-            highlightthickness=0)
-        self.home_recent.pack(fill="both", expand=True, pady=(4, 0))
-        right = ttk.Frame(row)
-        right.pack(side="left", fill="both", expand=True)
-        ttk.Label(right, text=self._t("tab_instances")).pack(anchor="w")
+            body_l, height=7, bg=self._palette["log_bg"],
+            fg=self._palette["fg"], borderwidth=0,
+            highlightthickness=0, selectbackground=self._palette["accent"],
+            font=self._font(10), activestyle="none")
+        self.home_recent.pack(fill="both", expand=True)
+        card_r, body_r = self._card(tab, self._t("tab_instances"))
+        card_r.grid(row=1, column=1, sticky="nsew", padx=(6, 0),
+                    pady=(0, 12))
         self.home_instances = tk.Listbox(
-            right, height=8, bg="#14171c", fg=FG, borderwidth=0,
-            highlightthickness=0)
-        self.home_instances.pack(fill="both", expand=True, pady=(4, 0))
-        self.home_versions = ttk.Label(
-            tab, text="", style="Muted.TLabel", wraplength=860)
-        self.home_versions.pack(anchor="w", pady=(2, 6))
+            body_r, height=7, bg=self._palette["log_bg"],
+            fg=self._palette["fg"], borderwidth=0,
+            highlightthickness=0, selectbackground=self._palette["accent"],
+            font=self._font(10), activestyle="none")
+        self.home_instances.pack(fill="both", expand=True)
+
+        # 底排：已装版本 + 主题设置卡
+        card_b, body_b = self._card(tab)
+        card_b.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.home_versions = self._card_label(
+            body_b, "", muted=True, wraplength=820)
+        self.home_versions.pack(anchor="w", pady=(0, 10))
         theme = experience.Theme.from_config(self.cfg)
-        trow = ttk.Frame(tab)
-        trow.pack(fill="x", pady=(4, 8))
-        ttk.Label(trow, text="主题").pack(side="left")
+        trow = ttk.Frame(body_b, style="Card.TFrame")
+        trow.pack(fill="x")
+        self._card_label(trow, "主题").pack(side="left")
         self.theme_mode_var = tk.StringVar(value=theme.mode)
         ttk.Combobox(trow, textvariable=self.theme_mode_var, width=8,
                      state="readonly",
-                     values=["dark", "light"]).pack(side="left", padx=(6, 4))
-        ttk.Label(trow, text="强调色").pack(side="left")
+                     values=["dark", "light"]).pack(side="left",
+                                                    padx=(6, 10))
+        self._card_label(trow, "强调色").pack(side="left")
         self.theme_accent_var = tk.StringVar(value=theme.accent)
         ttk.Combobox(
-            trow, textvariable=self.theme_accent_var, width=14,
+            trow, textvariable=self.theme_accent_var, width=13,
             values=list(experience.ACCENT_PRESETS.values())
             + list(experience.ACCENT_PRESETS.keys())).pack(
-                side="left", padx=(6, 4))
-        ttk.Label(trow, text="背景图").pack(side="left")
+                side="left", padx=(6, 10))
+        self._card_label(trow, "背景图").pack(side="left")
         self.theme_bg_var = tk.StringVar(value=theme.background_image)
-        ttk.Entry(trow, textvariable=self.theme_bg_var, width=26).pack(
-            side="left", padx=(6, 4))
+        ttk.Entry(trow, textvariable=self.theme_bg_var,
+                  width=22).pack(side="left", padx=(6, 4))
         ttk.Button(trow, text=self._t("browse"),
                    command=self._browse_background).pack(side="left")
         ttk.Button(trow, text="应用主题",
                    command=self.apply_theme_from_ui).pack(
                        side="left", padx=(8, 0))
-        brow = ttk.Frame(tab)
-        brow.pack(fill="x", pady=(0, 8))
+        brow = ttk.Frame(body_b, style="Card.TFrame")
+        brow.pack(fill="x", pady=(10, 0))
         ttk.Button(brow, text="刷新首页",
                    command=lambda: self.refresh_home()).pack(side="left")
         ttk.Button(brow, text="联网获取公告（GitHub Release）",
                    command=lambda: self.refresh_home(online=True)).pack(
                        side="left", padx=(8, 0))
-        ttk.Label(brow, text="背景图支持 PNG/GIF；公告优先读游戏目录 "
-                             "NOTICE.md。",
-                  style="Muted.TLabel").pack(side="left", padx=(12, 0))
+        self._card_label(
+            brow, "背景图 PNG/GIF；公告读 NOTICE.md。",
+            muted=True).pack(side="left", padx=(12, 0))
         self.refresh_home()
 
     def refresh_home(self, online: bool = False) -> None:
@@ -820,12 +1334,56 @@ class LauncherApp:
             stack.extend(widget.winfo_children())
             if isinstance(widget, (self.tk.Listbox, self.tk.Text)):
                 try:
-                    widget.configure(bg=palette["log_bg"],
-                                     fg=palette["log_fg"],
-                                     insertbackground=palette["fg"])
+                    widget.configure(
+                        bg=palette["log_bg"], fg=palette["log_fg"],
+                        insertbackground=palette["fg"],
+                        highlightthickness=0, borderwidth=0,
+                        selectbackground=palette["accent"],
+                        selectforeground="white")
                 except Exception:
                     pass
+        self._refresh_shell_theme()
         self._apply_background_image()
+
+    def _refresh_shell_theme(self) -> None:
+        palette = self._palette
+        sidebar_bg = palette.get('sidebar', palette['bg'])
+        for widget in (getattr(self, '_sidebar', None),
+                       getattr(self, '_statusbar', None)):
+            if widget is not None:
+                widget.configure(bg=sidebar_bg)
+        stack = [self._sidebar] if hasattr(self, '_sidebar') else []
+        while stack:
+            widget = stack.pop()
+            stack.extend(widget.winfo_children())
+            if isinstance(widget, (self.tk.Frame, self.tk.Label,
+                                   self.tk.Canvas)):
+                try:
+                    widget.configure(bg=sidebar_bg)
+                except Exception:
+                    pass
+        if hasattr(self, '_brand_label'):
+            self._brand_label.configure(fg=palette['fg'])
+            self._brand_sub.configure(fg=palette['muted'])
+            self._draw_logo()
+            self._draw_logo_line()
+        if hasattr(self, '_login_badge'):
+            self._login_badge.configure(
+                bg=palette['panel'],
+                highlightbackground=palette.get('border',
+                                                palette['panel']))
+            self._login_dot.configure(bg=palette['panel'])
+            self.login_status.configure(bg=palette['panel'],
+                                        fg=palette['muted'])
+        if hasattr(self, '_status_left'):
+            for label in (self._status_left, self._status_right):
+                label.configure(bg=sidebar_bg, fg=palette['muted'])
+        if hasattr(self, 'launch_btn') and hasattr(
+                self.launch_btn, 'set_colors'):
+            self.launch_btn.set_colors(
+                palette['accent'], palette.get('accent2', ACCENT2),
+                palette['panel'])
+        self._refresh_nav()
 
     def _apply_background_image(self) -> None:
         if not hasattr(self, "home_bg_label"):
@@ -867,13 +1425,13 @@ class LauncherApp:
                    command=self.view_log).pack(side="left", padx=(10, 0))
         ttk.Button(row, text="导出脱敏…",
                    command=self.export_log_ui).pack(side="left", padx=(6, 0))
-        self.log_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+        self.log_list = tk.Listbox(tab, height=7, bg=BG, fg=FG,
                                    borderwidth=0, highlightthickness=0)
         self.log_list.pack(fill="x")
         self._log_files: list = []
         frame = ttk.Frame(tab)
         frame.pack(fill="both", expand=True, pady=(6, 6))
-        self.log_view = tk.Text(frame, height=9, bg="#14171c",
+        self.log_view = tk.Text(frame, height=9, bg=BG,
                                 fg="#c9d1d9", borderwidth=0,
                                 font=("TkFixedFont", 9), state="disabled")
         scrollbar = ttk.Scrollbar(frame, command=self.log_view.yview)
@@ -901,7 +1459,7 @@ class LauncherApp:
             style="Muted.TLabel")
         self.cleanup_status.pack(side="left", padx=(12, 0))
         self.cleanup_list = tk.Listbox(
-            tab, height=6, bg="#14171c", fg=FG, borderwidth=0,
+            tab, height=6, bg=BG, fg=FG, borderwidth=0,
             highlightthickness=0, selectmode="extended")
         self.cleanup_list.pack(fill="x", pady=(0, 8))
         self._cleanup_items: list = []
@@ -1041,7 +1599,7 @@ class LauncherApp:
                           ("检查依赖", self.check_mods_async)):
             ttk.Button(top, text=text, command=cmd).pack(side="left",
                                                          padx=(8, 0))
-        self.content_list = tk.Listbox(tab, height=9, bg="#14171c", fg=FG,
+        self.content_list = tk.Listbox(tab, height=9, bg=BG, fg=FG,
                                        borderwidth=0, highlightthickness=0)
         self.content_list.pack(fill="both", expand=True)
         self._content_items: list = []
@@ -1057,7 +1615,7 @@ class LauncherApp:
         ttk.Button(search_row, text="下载选中",
                    command=self.download_modrinth_async).pack(side="left",
                                                               padx=(8, 0))
-        self.modrinth_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+        self.modrinth_list = tk.Listbox(tab, height=7, bg=BG, fg=FG,
                                         borderwidth=0, highlightthickness=0)
         self.modrinth_list.pack(fill="both", expand=True)
         self._modrinth_hits: list = []
@@ -1223,7 +1781,7 @@ class LauncherApp:
                             "普通 .minecraft；导出 mrpack 为 overrides "
                             "方式，脚本只含 token 占位符。",
                   style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
-        self.instance_list = tk.Listbox(tab, height=12, bg="#14171c", fg=FG,
+        self.instance_list = tk.Listbox(tab, height=12, bg=BG, fg=FG,
                                         borderwidth=0, highlightthickness=0)
         self.instance_list.pack(fill="both", expand=True, pady=(6, 0))
         self._instances: list = []
@@ -1419,7 +1977,7 @@ class LauncherApp:
                                                           padx=(0, 8))
         ttk.Label(tab, text="世界存档（saves，含版本/模式/种子）").pack(
             anchor="w")
-        self.world_list = tk.Listbox(tab, height=6, bg="#14171c", fg=FG,
+        self.world_list = tk.Listbox(tab, height=6, bg=BG, fg=FG,
                                      borderwidth=0, highlightthickness=0)
         self.world_list.pack(fill="both", expand=True)
         self.world_list.bind(
@@ -1427,13 +1985,13 @@ class LauncherApp:
         ttk.Label(tab, text="世界信息 / 玩家统计").pack(anchor="w",
                                                         pady=(8, 0))
         self.world_info_text = tk.Text(
-            tab, height=7, bg="#14171c", fg="#c9d1d9",
+            tab, height=7, bg=BG, fg="#c9d1d9",
             insertbackground=FG, borderwidth=0,
             font=("TkFixedFont", 9), state="disabled")
         self.world_info_text.pack(fill="both", expand=True)
         ttk.Label(tab, text="备份（backups，恢复前会自动备份当前世界）").pack(
             anchor="w", pady=(8, 0))
-        self.backup_list = tk.Listbox(tab, height=5, bg="#14171c", fg=FG,
+        self.backup_list = tk.Listbox(tab, height=5, bg=BG, fg=FG,
                                       borderwidth=0, highlightthickness=0)
         self.backup_list.pack(fill="both", expand=True)
         self._worlds: list = []
@@ -1633,7 +2191,7 @@ class LauncherApp:
                           ("刷新", self.refresh_servers)):
             ttk.Button(row, text=text, command=cmd).pack(side="left",
                                                          padx=(0, 8))
-        self.server_list = tk.Listbox(tab, height=14, bg="#14171c", fg=FG,
+        self.server_list = tk.Listbox(tab, height=14, bg=BG, fg=FG,
                                       borderwidth=0, highlightthickness=0)
         self.server_list.pack(fill="both", expand=True)
         self._server_entries: list = []
@@ -1727,14 +2285,14 @@ class LauncherApp:
                                                          padx=(0, 8))
         ttk.Label(row, text="本地规则分析，不上传日志；证据自动隐藏 token",
                   style="Muted.TLabel").pack(side="left", padx=(8, 0))
-        self.crash_list = tk.Listbox(tab, height=7, bg="#14171c", fg=FG,
+        self.crash_list = tk.Listbox(tab, height=7, bg=BG, fg=FG,
                                      borderwidth=0, highlightthickness=0)
         self.crash_list.pack(fill="x", pady=(0, 6))
         self.crash_list.bind("<Double-Button-1>",
                              lambda _e: self.analyze_selected_crash())
         frame = ttk.Frame(tab)
         frame.pack(fill="both", expand=True)
-        self.crash_text = tk.Text(frame, bg="#14171c", fg="#c9d1d9",
+        self.crash_text = tk.Text(frame, bg=BG, fg="#c9d1d9",
                                   insertbackground=FG, borderwidth=0,
                                   font=("TkFixedFont", 9), wrap="word",
                                   state="disabled")
@@ -1805,7 +2363,7 @@ class LauncherApp:
                                                          padx=(0, 8))
         body = ttk.Frame(tab)
         body.pack(fill="both", expand=True)
-        self.screenshot_list = tk.Listbox(body, bg="#14171c", fg=FG,
+        self.screenshot_list = tk.Listbox(body, bg=BG, fg=FG,
                                           borderwidth=0,
                                           highlightthickness=0)
         self.screenshot_list.pack(side="left", fill="both", expand=True)
@@ -2071,7 +2629,7 @@ class LauncherApp:
         ttk.Label(tab, text="数据包按世界存放（saves/<世界>/datapacks），"
                             "导入后进世界可用 /datapack list 查看。",
                   style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
-        self.datapack_list = tk.Listbox(tab, height=14, bg="#14171c", fg=FG,
+        self.datapack_list = tk.Listbox(tab, height=14, bg=BG, fg=FG,
                                         borderwidth=0,
                                         highlightthickness=0)
         self.datapack_list.pack(fill="both", expand=True)
@@ -2203,7 +2761,7 @@ class LauncherApp:
                             "待下载清单 pending-downloads.json。",
                   style="Muted.TLabel", wraplength=760).pack(
                       anchor="w", pady=(0, 6))
-        self.modpack_text = tk.Text(tab, height=12, bg="#14171c",
+        self.modpack_text = tk.Text(tab, height=12, bg=BG,
                                     fg="#c9d1d9", borderwidth=0,
                                     font=("TkFixedFont", 9),
                                     state="disabled")
@@ -2338,7 +2896,7 @@ class LauncherApp:
                    command=self._clear_download_tasks).pack(
                        side="left", padx=(6, 0))
         self.download_task_list = tk.Listbox(
-            tab, height=9, bg="#14171c", fg=FG, borderwidth=0,
+            tab, height=9, bg=BG, fg=FG, borderwidth=0,
             highlightthickness=0)
         self.download_task_list.pack(fill="both", expand=True,
                                      pady=(0, 8))
@@ -2400,7 +2958,7 @@ class LauncherApp:
         ttk.Label(tab, text="多账户档案（token 只存系统 keyring，"
                             "无 keyring 不持久化；密码不保存）",
                   style="Muted.TLabel").pack(anchor="w", pady=(8, 6))
-        self.account_list = tk.Listbox(tab, height=6, bg="#14171c", fg=FG,
+        self.account_list = tk.Listbox(tab, height=6, bg=BG, fg=FG,
                                        borderwidth=0, highlightthickness=0)
         self.account_list.pack(fill="x")
         self._accounts: list = []
@@ -2707,7 +3265,7 @@ class LauncherApp:
                                        wraplength=860, justify="left")
         self.process_label.pack(anchor="w", pady=(0, 6))
         self.perf_text = tk.Text(
-            tab, height=16, bg="#14171c", fg="#c9d1d9",
+            tab, height=16, bg=BG, fg="#c9d1d9",
             insertbackground=FG, borderwidth=0,
             font=("TkFixedFont", 9), state="disabled")
         self.perf_text.pack(fill="both", expand=True)
@@ -2836,7 +3394,7 @@ class LauncherApp:
                                                          padx=(0, 8))
         ttk.Button(row, text=self._t("open_download"),
                    command=self.open_update_page).pack(side="left")
-        self.update_text = tk.Text(tab, height=10, bg="#14171c",
+        self.update_text = tk.Text(tab, height=10, bg=BG,
                                    fg="#c9d1d9", borderwidth=0,
                                    font=("TkFixedFont", 9),
                                    state="disabled")
@@ -2923,7 +3481,7 @@ class LauncherApp:
                                                      padx=(0, 8))
         ttk.Button(row, text="P2P 联机说明（未实现）",
                    command=self.show_p2p_info).pack(side="left")
-        self.lan_list = tk.Listbox(tab, height=8, bg="#14171c", fg=FG,
+        self.lan_list = tk.Listbox(tab, height=8, bg=BG, fg=FG,
                                    borderwidth=0, highlightthickness=0)
         self.lan_list.pack(fill="x", pady=(0, 10))
         self._lan_worlds: list = []
@@ -2938,7 +3496,7 @@ class LauncherApp:
                                                            padx=(0, 8))
         ttk.Button(form, text=self._t("join_server"),
                    command=self.join_direct).pack(side="left")
-        self.lan_text = tk.Text(tab, height=12, bg="#14171c",
+        self.lan_text = tk.Text(tab, height=12, bg=BG,
                                 fg="#c9d1d9", borderwidth=0,
                                 font=("TkFixedFont", 9), state="disabled")
         self.lan_text.pack(fill="both", expand=True)
