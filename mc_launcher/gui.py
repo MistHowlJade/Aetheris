@@ -949,7 +949,7 @@ class LauncherApp:
         from tkinter import filedialog
         chosen = filedialog.asksaveasfilename(
             title="导出脱敏日志", defaultextension=".log",
-            initialfile="spruce-log-export.log")
+            initialfile="aetheris-log-export.log")
         if not chosen:
             return
         from . import experience
@@ -2893,7 +2893,7 @@ class LauncherApp:
         from . import shortcuts
         instance = self.shortcut_instance_var.get().strip()
         server = self.shortcut_server_var.get().strip()
-        name = f"云杉启动器-{instance}" if instance else "云杉启动器"
+        name = f"Aetheris 启动器-{instance}" if instance else "Aetheris 启动器"
         try:
             result = shortcuts.create_shortcut(
                 name=name, instance=instance, server=server,

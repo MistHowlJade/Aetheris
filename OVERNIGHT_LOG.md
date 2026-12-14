@@ -333,3 +333,20 @@
   Windows cp1252 解码中文报错）。已修复测试后重推。
 - Release tag 文案 v0.2.0-build.N 为 workflow 写死，
   集成无 workflows 权限修改，如实记录。
+- 修复重推 commit 4c4ba0f，Actions run #13 三平台全部成功，
+  Release v0.2.0-build.13 已发布（实际代码 v0.16.0）：
+  Windows 14.1MB / macOS 12.4MB / Linux 33.8MB。
+
+## 改名 Aetheris v0.17.0（2026-12-14，用户选定）
+- 云杉启动器（Spruce Launcher）更名为 Aetheris 启动器
+  （源自 Aether 以太）：界面/CLI（prog aetheris）/spec
+  （Aetheris.spec）/pyproject/build.py/README/ROADMAP/i18n/
+  自更新仓库（MistHowlJade/Aetheris）/导出清单
+  （aetheris-export.json）/强调色预设（以太绿）全量换名；
+  配置目录 mc-launcher 与 keyring 服务名不变，无需迁移。
+- 本地 .github/workflows/build.yml 已同步产物名/spec 名/
+  Release 标题为 Aetheris（集成无 workflows 权限推送，
+  待经浏览器改远端 workflow 并把仓库改名为 Aetheris）。
+- 测试 301/301 通过，Xvfb GUI 冒烟标题「Aetheris 启动器」。
+- 源码包改名 ~/workspace/your_files/aetheris.zip；
+  旧 spruce-launcher.zip（v0.16）保留。

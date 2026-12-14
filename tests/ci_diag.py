@@ -4,8 +4,8 @@ import os
 import unittest
 
 if os.environ.get("GITHUB_ACTIONS") == "true" and not getattr(
-        unittest.TextTestResult, "_spruce_diag", False):
-    unittest.TextTestResult._spruce_diag = True
+        unittest.TextTestResult, "_aetheris_diag", False):
+    unittest.TextTestResult._aetheris_diag = True
     _orig_add_failure = unittest.TextTestResult.addFailure
     _orig_add_error = unittest.TextTestResult.addError
 

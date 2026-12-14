@@ -234,7 +234,7 @@ def parse_profile_skins(data: dict) -> dict:
 
 def build_multipart(fields: dict[str, str], file_field: str,
                     filename: str, file_bytes: bytes,
-                    boundary: str = "----spruce-launcher-boundary",
+                    boundary: str = "----aetheris-boundary",
                     ) -> tuple[bytes, str]:
     """构造 multipart/form-data 请求体，纯函数。返回 (body, content_type)。"""
     chunks: list[bytes] = []

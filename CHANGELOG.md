@@ -1,5 +1,16 @@
 # 更新日志
 
+## v0.17.0（2026-12-14）
+- 改名：云杉启动器（Spruce Launcher）正式更名为 **Aetheris
+  启动器**（源自 Aether 以太）。界面标题、CLI（prog 改为
+  `aetheris`）、打包产物（Aetheris-windows.exe / Aetheris-macos.zip /
+  Aetheris-linux）、spec 文件（Aetheris.spec）、pyproject 包名与
+  入口、自更新检查仓库（MistHowlJade/Aetheris）、导出清单
+  （aetheris-export.json）、主题强调色预设（云杉绿→以太绿）等
+  全面换新名。配置目录仍为通用名 `mc-launcher`、keyring 服务名
+  不变，老用户设置与登录状态不受影响、无需迁移。历史版本条目
+  保留曾用名。
+
 ## v0.16.0（2026-12-13）
 - 联机助手：局域网世界发现——监听 Minecraft LAN 组播
   224.0.2.60:4445，解析 `[MOTD]…[/MOTD][AD]端口[/AD]` 广播

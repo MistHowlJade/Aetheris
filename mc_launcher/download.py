@@ -29,7 +29,7 @@ from typing import Callable
 # progress(done_bytes, total_bytes_or_None, message)
 ProgressCallback = Callable[[int, "int | None", str], None]
 
-USER_AGENT = "spruce-launcher/0.8.0"
+USER_AGENT = "aetheris/0.17.0"
 
 DOWNLOAD_SOURCES = ("official", "bmclapi")
 BMCLAPI_BASE = "https://bmclapi2.bangbang93.com"

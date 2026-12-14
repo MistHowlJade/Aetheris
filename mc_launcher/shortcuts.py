@@ -171,7 +171,7 @@ def _create_windows_lnk(path: Path, command: list[str],
     return proc.returncode == 0 and path.is_file()
 
 
-def create_shortcut(name: str = "云杉启动器", instance: str = "",
+def create_shortcut(name: str = "Aetheris 启动器", instance: str = "",
                     server: str = "", version: str = "",
                     dest_dir: str | Path | None = None,
                     system: str | None = None,
@@ -184,7 +184,7 @@ def create_shortcut(name: str = "云杉启动器", instance: str = "",
     dest = Path(dest_dir).expanduser() if dest_dir \
         else default_desktop_dir(system)
     command = launcher_command(instance, server, version, executable)
-    description = "云杉启动器" + (f"（实例 {instance}）" if instance else "")
+    description = "Aetheris 启动器" + (f"（实例 {instance}）" if instance else "")
     try:
         dest.mkdir(parents=True, exist_ok=True)
     except OSError as exc:

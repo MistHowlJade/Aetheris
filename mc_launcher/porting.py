@@ -11,12 +11,12 @@
 - 普通 .minecraft：versions/<名>/<名>.json + mods/config 等。
 
 导入只复制内容目录（mods/config/resourcepacks/shaderpacks/saves 等）到
-云杉隔离实例目录，不复制 versions/libraries/assets（共享基础目录，
+Aetheris隔离实例目录，不复制 versions/libraries/assets（共享基础目录，
 缺失版本需在启动器里重新安装，导入结果会诚实提示）。
 
 导出：
 - .mrpack：本地文件走 overrides/ 方式（files 为空数组，不编造下载直链），
-  另附 spruce-export.json 记录每个文件的 sha1/sha512/大小与来源说明。
+  另附 aetheris-export.json 记录每个文件的 sha1/sha512/大小与来源说明。
 - 启动脚本 .bat/.sh：构造完整 java 命令，角色名/UUID/token 只写环境变量
   占位符，绝不写入真实 token；脚本不负责登录。
 """
@@ -430,13 +430,13 @@ def import_instance(source: str | Path, base_game_dir: str | Path,
                     name: str | None = None, index: int = 0,
                     copy_content: bool = True, include_saves: bool = True,
                     overwrite: bool = False) -> ImportResult:
-    """导入一个候选实例到云杉（隔离实例 + 复制内容目录）。"""
+    """导入一个候选实例到 Aetheris（隔离实例 + 复制内容目录）。"""
     source_path = Path(source).expanduser()
     base = Path(base_game_dir).expanduser()
     temp_dir: tempfile.TemporaryDirectory | None = None
     try:
         if source_path.is_file() and source_path.suffix.lower() == ".zip":
-            temp_dir = tempfile.TemporaryDirectory(prefix="spruce-import-")
+            temp_dir = tempfile.TemporaryDirectory(prefix="aetheris-import-")
             _safe_extract_zip(source_path, Path(temp_dir.name))
             # zip 内单层包裹目录自动剥离
             entries = [p for p in Path(temp_dir.name).iterdir()]
@@ -497,7 +497,7 @@ def import_instance(source: str | Path, base_game_dir: str | Path,
         version_id = instance.version_id()
         if version_id and not (base / "versions" / version_id).is_dir():
             warnings.append(
-                f"版本 {version_id} 尚未在云杉基础目录安装，"
+                f"版本 {version_id} 尚未在 Aetheris基础目录安装，"
                 "启动前请先在启动器中安装对应版本/加载器"
                 "（导入不复制 versions/libraries/assets）")
         if not candidate.game_version:
@@ -534,7 +534,7 @@ def export_mrpack(instance: Instance, base_game_dir: str | Path,
                   include_saves: bool = False) -> dict:
     """导出 .mrpack（overrides 方式）：本地文件全部进 overrides/，
     files 为空（不编造 Modrinth 下载直链），哈希清单写入
-    spruce-export.json 并在 summary 中诚实标注。"""
+    aetheris-export.json 并在 summary 中诚实标注。"""
     if not instance.game_version:
         raise PortingError("实例未设置游戏版本，无法导出 mrpack"
                            "（dependencies.minecraft 必填）")
@@ -550,9 +550,9 @@ def export_mrpack(instance: Instance, base_game_dir: str | Path,
     if dep_key:
         dependencies[dep_key] = instance.loader_version or "*"
     pack_version = version_id or "1.0.0"
-    note = ("由云杉启动器导出：本地文件以 overrides 方式打包，"
+    note = ("由Aetheris 启动器导出：本地文件以 overrides 方式打包，"
             "files 为空（无 Modrinth 下载直链）；"
-            "每个文件的 sha1/sha512 见 spruce-export.json。")
+            "每个文件的 sha1/sha512 见 aetheris-export.json。")
     index = {
         "formatVersion": 1, "game": "minecraft",
         "versionId": pack_version, "name": instance.name,
@@ -584,8 +584,8 @@ def export_mrpack(instance: Instance, base_game_dir: str | Path,
                     "path": filename, "sha1": sha1, "sha512": sha512,
                     "size": src.stat().st_size})
                 zf.write(src, f"overrides/{filename}")
-        zf.writestr("spruce-export.json", json.dumps({
-            "exporter": "spruce-launcher", "mode": "overrides",
+        zf.writestr("aetheris-export.json", json.dumps({
+            "exporter": "aetheris", "mode": "overrides",
             "note": note, "instance": instance.name,
             "game_version": instance.game_version,
             "loader": instance.loader,
@@ -700,7 +700,7 @@ def export_launch_script(instance: Instance, base_game_dir: str | Path,
     if plat == "bat":
         lines = [
             "@echo off",
-            "rem 由云杉启动器导出：完整启动命令，token 不包含在脚本内。",
+            "rem 由Aetheris 启动器导出：完整启动命令，token 不包含在脚本内。",
             "rem 使用前请设置环境变量（经 Microsoft 正版登录获取，短时有效）：",
             "rem   set MC_PLAYER_NAME=你的角色名",
             "rem   set MC_PLAYER_UUID=你的UUID",
@@ -716,7 +716,7 @@ def export_launch_script(instance: Instance, base_game_dir: str | Path,
     else:
         lines = [
             "#!/bin/sh",
-            "# 由云杉启动器导出：完整启动命令，token 不包含在脚本内。",
+            "# 由Aetheris 启动器导出：完整启动命令，token 不包含在脚本内。",
             "# 使用前请设置环境变量（经 Microsoft 正版登录获取，短时有效）：",
             "#   export MC_PLAYER_NAME=你的角色名",
             "#   export MC_PLAYER_UUID=你的UUID",

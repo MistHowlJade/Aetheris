@@ -219,7 +219,7 @@ class ExportTests(PortingTestBase):
         with zipfile.ZipFile(out) as zf:
             names = zf.namelist()
             index = json.loads(zf.read("modrinth.index.json"))
-            manifest = json.loads(zf.read("spruce-export.json"))
+            manifest = json.loads(zf.read("aetheris-export.json"))
         self.assertEqual(index["files"], [])
         self.assertEqual(index["dependencies"],
                          {"minecraft": "1.21.4",

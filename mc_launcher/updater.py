@@ -1,6 +1,6 @@
 """启动器自更新检查（v0.15）。
 
-查 GitHub Release API（MistHowlJade/Spruce-Launcher 最新发布），
+查 GitHub Release API（MistHowlJade/Aetheris 最新发布），
 比较版本、展示下载链接与更新日志，带缓存与离线回退。
 
 诚实说明：只做「检查 + 给下载链接」，**不自动下载替换运行中的
@@ -21,7 +21,7 @@ from pathlib import Path
 from . import __version__
 from .config import default_config_path
 
-REPO = "MistHowlJade/Spruce-Launcher"
+REPO = "MistHowlJade/Aetheris"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 NO_AUTO_REPLACE_NOTE = ("说明：本启动器只检查更新并给出下载链接，"
@@ -194,7 +194,7 @@ def default_cache_path() -> Path:
 
 def _fetch_latest(url: str, timeout: float = 8.0) -> dict:
     request = urllib.request.Request(url, headers={
-        "User-Agent": f"spruce-launcher/{__version__}",
+        "User-Agent": f"aetheris/{__version__}",
         "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8", "replace"))

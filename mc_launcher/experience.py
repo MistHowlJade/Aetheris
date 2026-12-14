@@ -26,13 +26,13 @@ from .config import LauncherConfig, default_config_path
 from .crash import redact_text
 
 GITHUB_LATEST_RELEASE_URL = (
-    "https://api.github.com/repos/MistHowlJade/Spruce-Launcher"
+    "https://api.github.com/repos/MistHowlJade/Aetheris"
     "/releases/latest")
 _NOTICE_NAMES = ("NOTICE.md", "NOTICE.txt", "NOTICE", "announcement.md",
                  "announcement.txt")
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 ACCENT_PRESETS = {
-    "云杉绿": "#4caf50", "天空蓝": "#42a5f5", "紫罗兰": "#ab47bc",
+    "以太绿": "#4caf50", "天空蓝": "#42a5f5", "紫罗兰": "#ab47bc",
     "落日橙": "#fb8c00", "樱花粉": "#ec407a", "石墨灰": "#90a4ae",
 }
 
@@ -277,7 +277,7 @@ def local_announcement(search_dirs: list[Path]) -> Announcement | None:
 
 def _fetch_github_release(url: str, timeout: float = 8.0) -> dict:
     request = urllib.request.Request(
-        url, headers={"User-Agent": "spruce-launcher",
+        url, headers={"User-Agent": "aetheris",
                       "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8", "replace"))
@@ -592,7 +592,7 @@ def export_log(path: str | Path, out_path: str | Path,
                      level=level)
     out = Path(out_path).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
-    header = (f"# 云杉启动器日志导出（已脱敏）\n# 来源：{path}\n"
+    header = (f"# Aetheris 启动器日志导出（已脱敏）\n# 来源：{path}\n"
               f"# 导出时间：{_now_iso()}"
               + (f"\n# 过滤：keyword={keyword} level={level}"
                  if keyword or level else "") + "\n")

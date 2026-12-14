@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "spruce-launcher"
-version = "0.16.0"
-description = "云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（Microsoft 正版登录）"
+name = "aetheris"
+version = "0.17.0"
+description = "Aetheris 启动器：Minecraft Java 版全平台启动器（Microsoft 正版登录）"
 requires-python = ">=3.10"
 # 运行时零强制依赖（仅标准库）；keyring 为可选依赖，用于安全保存登录状态
 dependencies = []
@@ -15,7 +15,7 @@ keyring = ["keyring>=24"]
 build = ["pyinstaller>=6"]
 
 [project.scripts]
-spruce-launcher = "mc_launcher.__main__:main"
+aetheris = "mc_launcher.__main__:main"
 
 [tool.setuptools]
 packages = ["mc_launcher"]

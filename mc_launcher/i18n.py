@@ -19,7 +19,7 @@ COVERAGE_NOTE_EN = ("Coverage: GUI tab titles, main Launch-page labels/"
 
 _STRINGS: dict[str, dict[str, str]] = {
     "zh": {
-        "app_title": "云杉启动器",
+        "app_title": "Aetheris 启动器",
         "tab_home": "首页", "tab_launch": "启动",
         "tab_content": "Mod / 资源包", "tab_instances": "实例",
         "tab_worlds": "存档/世界", "tab_servers": "服务器",
@@ -58,7 +58,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "coverage_note": COVERAGE_NOTE_ZH,
     },
     "en": {
-        "app_title": "Spruce Launcher",
+        "app_title": "Aetheris",
         "tab_home": "Home", "tab_launch": "Launch",
         "tab_content": "Mods / Packs", "tab_instances": "Instances",
         "tab_worlds": "Worlds", "tab_servers": "Servers",

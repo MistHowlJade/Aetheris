@@ -1,7 +1,7 @@
-# 云杉启动器对标路线图（PCL2 / HMCL）
+# Aetheris 启动器对标路线图（PCL2 / HMCL）
 
 目标：逐步对标 PCL2（Plain Craft Launcher 2）与 HMCL（Hello Minecraft!
-Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动器
+Launcher）的核心能力。Aetheris 是 Python 标准库实现的全平台启动器
 （Windows/macOS/Linux），定位不同：不追求像素级复刻界面，而是在
 跨平台前提下补齐功能深度。
 
@@ -10,7 +10,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 
 ## 一、账号与启动
 
-| 能力 | PCL2/HMCL | 云杉现状 | 计划 |
+| 能力 | PCL2/HMCL | Aetheris 现状 | 计划 |
 |---|---|---|---|
 | Microsoft 正版登录 | ✅ | 🟡 设备码 OAuth 全流程已实现，需用户自备 Azure Client ID 并通过 Mojang 应用审核（所有第三方启动器同此限制） | 保持；审核通过后实测 |
 | 离线登录 | ✅ | 🚫 不支持离线/盗版启动（项目定位，正版 only） | 不做 |
@@ -23,7 +23,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 
 ## 二、版本与加载器安装
 
-| 能力 | PCL2/HMCL | 云杉现状 | 计划 |
+| 能力 | PCL2/HMCL | Aetheris 现状 | 计划 |
 |---|---|---|---|
 | 官方版本列表/安装（SHA1 校验） | ✅ | ✅ | — |
 | Fabric 安装 | ✅ | ✅ meta API + profile 合并 | — |
@@ -37,7 +37,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 
 ## 三、下载
 
-| 能力 | PCL2/HMCL | 云杉现状 | 计划 |
+| 能力 | PCL2/HMCL | Aetheris 现状 | 计划 |
 |---|---|---|---|
 | 镜像源切换（BMCLAPI 等） | ✅ | ✅ v0.8：官方/BMCLAPI，覆盖 Mojang 元数据/client/libraries/assets、Fabric/Forge/NeoForge/Quilt meta 与 maven；登录、Modrinth、CurseForge、Adoptium、Forge promotions 不走镜像 | 后续可加 MCBBS 等更多源 |
 | 多线程并发下载 | ✅ | ✅ v0.8：任务队列+worker 池（1–64 线程），聚合进度/速度/ETA | — |
@@ -48,7 +48,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 
 ## 四、整合包与内容
 
-| 能力 | PCL2/HMCL | 云杉现状 | 计划 |
+| 能力 | PCL2/HMCL | Aetheris 现状 | 计划 |
 |---|---|---|---|
 | Modrinth .mrpack 一键安装 | ✅ | ✅ v0.7：index 解析、sha1/sha512 校验、env 过滤、overrides/client-overrides 防穿越、依赖记录+自动装加载器、建实例 | — |
 | CurseForge 整合包导入 | ✅ | 🟡 v0.7：manifest 解析+overrides；无 API key 且无直链时生成待下载清单（有 key 走官方 API，有直链字段直接下） | 后续批次内置 key 申请引导 |
@@ -63,7 +63,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 
 ## 五、实例与存档
 
-| 能力 | PCL2/HMCL | 云杉现状 | 计划 |
+| 能力 | PCL2/HMCL | Aetheris 现状 | 计划 |
 |---|---|---|---|
 | 多实例/配置档案 | ✅ | ✅ | — |
 | 实例导入/导出 | ✅ | ✅ v0.11：PCL2/HMCL/Prism/MultiMC/.minecraft 导入（目录/zip），mrpack+启动脚本导出 | — |
@@ -79,7 +79,7 @@ Launcher）的核心能力。云杉是 Python 标准库实现的全平台启动�
 
 ## 六、诊断与体验
 
-| 能力 | PCL2/HMCL | 云杉现状 | 计划 |
+| 能力 | PCL2/HMCL | Aetheris 现状 | 计划 |
 |---|---|---|---|
 | 崩溃日志分析 | ✅ | ✅ 规则匹配+中文建议+脱敏 | — |
 | 游戏日志实时显示 | ✅ | ✅ | — |

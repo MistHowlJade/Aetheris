@@ -12,17 +12,17 @@ from mc_launcher.config import LauncherConfig
 
 
 def _release_payload(tag="v0.16.0"):
-    return {"tag_name": tag, "name": f"Spruce {tag}",
+    return {"tag_name": tag, "name": f"Aetheris {tag}",
             "body": "新增联机助手", "html_url": "https://example.invalid/r",
             "published_at": "2026-12-14T00:00:00Z", "prerelease": False,
             "assets": [
-                {"name": "spruce-windows.zip",
+                {"name": "aetheris-windows.zip",
                  "browser_download_url": "https://example.invalid/win.zip",
                  "size": 100},
-                {"name": "spruce-linux.tar.gz",
+                {"name": "aetheris-linux.tar.gz",
                  "browser_download_url": "https://example.invalid/lin.tgz",
                  "size": 90},
-                {"name": "spruce-macos.dmg",
+                {"name": "aetheris-macos.dmg",
                  "browser_download_url": "https://example.invalid/mac.dmg",
                  "size": 95}]}
 
@@ -109,36 +109,36 @@ class ShortcutTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_launcher_command_variants(self):
-        base = shortcuts.launcher_command(executable="/opt/spruce")
-        self.assertEqual(base, ["/opt/spruce"])
+        base = shortcuts.launcher_command(executable="/opt/aetheris")
+        self.assertEqual(base, ["/opt/aetheris"])
         cmd = shortcuts.launcher_command(
             instance="生存", server="mc.example.com",
-            executable="/opt/spruce")
-        self.assertEqual(cmd, ["/opt/spruce", "launch",
+            executable="/opt/aetheris")
+        self.assertEqual(cmd, ["/opt/aetheris", "launch",
                                "--instance", "生存",
                                "--server", "mc.example.com"])
         cmd = shortcuts.launcher_command(version="1.21.4",
-                                         executable="/opt/spruce")
+                                         executable="/opt/aetheris")
         self.assertEqual(cmd[1:], ["launch", "1.21.4"])
 
     def test_linux_desktop(self):
         result = shortcuts.create_shortcut(
-            name="云杉启动器", instance="我的 实例", dest_dir=self.dest,
-            system="Linux", executable="/opt/spruce launcher")
+            name="Aetheris 启动器", instance="我的 实例", dest_dir=self.dest,
+            system="Linux", executable="/opt/aetheris launcher")
         self.assertEqual(result.kind, "desktop")
         text = result.path.read_text(encoding="utf-8")
         self.assertIn("[Desktop Entry]", text)
-        self.assertIn('"/opt/spruce launcher" launch --instance "我的 实例"',
+        self.assertIn('"/opt/aetheris launcher" launch --instance "我的 实例"',
                       text)
         self.assertTrue(os.access(result.path, os.X_OK))
         with self.assertRaises(shortcuts.ShortcutError):
-            shortcuts.create_shortcut(name="云杉启动器",
+            shortcuts.create_shortcut(name="Aetheris 启动器",
                                       dest_dir=self.dest, system="Linux")
 
     def test_macos_command(self):
         result = shortcuts.create_shortcut(
-            name="Spruce", dest_dir=self.dest, system="Darwin",
-            executable="/Applications/Spruce")
+            name="Aetheris", dest_dir=self.dest, system="Darwin",
+            executable="/Applications/Aetheris")
         self.assertEqual(result.kind, "command")
         self.assertTrue(result.path.read_text(encoding="utf-8").startswith("#!/bin/zsh"))
         self.assertIn(".app", result.note)
@@ -147,11 +147,11 @@ class ShortcutTest(unittest.TestCase):
         with mock.patch.object(shortcuts, "_create_windows_lnk",
                                return_value=False):
             result = shortcuts.create_shortcut(
-                name="Spruce", instance="A", dest_dir=self.dest,
-                system="Windows", executable=r"C:\Spruce\spruce.exe")
+                name="Aetheris", instance="A", dest_dir=self.dest,
+                system="Windows", executable=r"C:\Aetheris\aetheris.exe")
         self.assertEqual(result.kind, "bat")
         text = result.path.read_text(encoding="utf-8")
-        self.assertIn(r"C:\Spruce\spruce.exe launch --instance A", text)
+        self.assertIn(r"C:\Aetheris\aetheris.exe launch --instance A", text)
         self.assertIn(".lnk", result.note)
 
     def test_windows_lnk_success(self):
@@ -160,13 +160,13 @@ class ShortcutTest(unittest.TestCase):
             return True
         with mock.patch.object(shortcuts, "_create_windows_lnk", fake_lnk):
             result = shortcuts.create_shortcut(
-                name="Spruce", dest_dir=self.dest, system="Windows",
-                executable=r"C:\spruce.exe")
+                name="Aetheris", dest_dir=self.dest, system="Windows",
+                executable=r"C:\aetheris.exe")
         self.assertEqual(result.kind, "lnk")
 
     def test_url_shortcut_and_name_sanitize(self):
         result = shortcuts.create_url_shortcut(
-            "发布页", "https://github.com/MistHowlJade/Spruce-Launcher",
+            "发布页", "https://github.com/MistHowlJade/Aetheris",
             dest_dir=self.dest)
         self.assertIn("URL=https://", result.path.read_text(encoding="utf-8"))
         with self.assertRaises(shortcuts.ShortcutError):

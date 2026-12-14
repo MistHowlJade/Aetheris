@@ -1639,8 +1639,8 @@ def cmd_lan(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="spruce-launcher",
-                                     description="云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（正版登录）")
+    parser = argparse.ArgumentParser(prog="aetheris",
+                                     description="Aetheris 启动器：Minecraft Java 版全平台启动器（正版登录）")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--game-dir", help="游戏目录（默认各平台 .minecraft）")
     common.add_argument("--memory", type=int, help="分配内存 MB")
@@ -2211,7 +2211,7 @@ def build_parser() -> argparse.ArgumentParser:
     ssub2 = p.add_subparsers(dest="action", required=True)
     sp2 = ssub2.add_parser("create", parents=[common],
                            help="创建快捷方式")
-    sp2.add_argument("--name", default="云杉启动器")
+    sp2.add_argument("--name", default="Aetheris 启动器")
     sp2.add_argument("--instance", help="指向指定实例快速启动")
     sp2.add_argument("--server", help="启动后直连服务器地址/收藏名")
     sp2.add_argument("--version", help="指定游戏版本")

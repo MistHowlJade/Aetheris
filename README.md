@@ -1,6 +1,6 @@
-# 云杉启动器（Spruce Launcher）
+# Aetheris 启动器
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.16）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.17）。名字源自 Aether（以太，古希腊人认为天界的神秘物质）。
 
 对标 PCL2/HMCL 的功能清单与差距见 [ROADMAP.md](ROADMAP.md)。
 
@@ -30,7 +30,7 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.16）�
 - **Forge / NeoForge**：查询可用版本、下载官方 installer 并用 Java 运行 `--installClient`（需要本机 Java；installer 生成的版本随后在版本列表中选择启动）。
 - **Mod / 资源包 / 光影管理**：列表、导入本地文件、启用/禁用（`.disabled` 后缀）、删除；集成 **Modrinth** 搜索并按游戏版本+加载器下载兼容文件。
 - **多实例**：保存多个配置档案（名称、游戏版本、加载器、游戏目录、内存），一键切换。
-- **实例导入/导出**：导入 PCL2（`.minecraft/versions/<名>` + PCL `Setup.ini` 配置识别）、HMCL（`hmcl.json`/`hmclversion.cfg`）、Prism/MultiMC（`instance.cfg` + `mmc-pack.json` 组件解析）、普通 `.minecraft`（目录或 zip，防路径穿越）；复制 mods/config/资源包/光影/存档等内容到隔离实例，不复制 versions/libraries/assets（缺失版本诚实提示需重新安装）。导出整合包 `.mrpack`（本地文件 overrides 方式，`files` 为空不编造直链，`spruce-export.json` 附 sha1/sha512 哈希清单）；导出启动脚本 `.bat`/`.sh`（完整 java 命令，角色名/UUID/token 只写环境变量占位符，不写真实 token、不负责登录）。
+- **实例导入/导出**：导入 PCL2（`.minecraft/versions/<名>` + PCL `Setup.ini` 配置识别）、HMCL（`hmcl.json`/`hmclversion.cfg`）、Prism/MultiMC（`instance.cfg` + `mmc-pack.json` 组件解析）、普通 `.minecraft`（目录或 zip，防路径穿越）；复制 mods/config/资源包/光影/存档等内容到隔离实例，不复制 versions/libraries/assets（缺失版本诚实提示需重新安装）。导出整合包 `.mrpack`（本地文件 overrides 方式，`files` 为空不编造直链，`aetheris-export.json` 附 sha1/sha512 哈希清单）；导出启动脚本 `.bat`/`.sh`（完整 java 命令，角色名/UUID/token 只写环境变量占位符，不写真实 token、不负责登录）。
 - **Java 自动下载**：从 Adoptium 下载 Temurin JRE 8/17/21 到游戏目录 `runtimes/` 并设为默认 Java（解压防路径穿越）。
 - **存档备份**：世界列表、一键 zip 备份、恢复（覆盖前自动备份当前世界）。
 - **世界与玩家**：解析 `level.dat` NBT（纯标准库，全部标签类型）显示种子、版本、游戏模式/难度、世界时间/游戏日、出生点、生成器与玩家概要；汇总 `stats/*.json` 玩家统计（游玩小时/死亡/击杀/挖掘等，新旧格式）与 `advancements` 进度计数；存档复制/重命名（同步 `level.dat` 世界名）/删除（防穿越、必须确认、默认先备份）。
@@ -40,7 +40,7 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.16）�
 - **游戏设置**：查看/修改 `options.txt` 常用设置（渲染/模拟距离、FOV、亮度、帧率、垂直同步、全屏、语言、难度、粒子、画质等 25 项，带校验），保留未知键与顺序，保存前自动备份 `options.txt.bak` 并可恢复。
 - **数据包管理**：按世界管理 `saves/<世界>/datapacks`（列出世界/数据包含 pack.mcmeta 描述、导入 zip 并校验结构、启用/禁用、删除，文件夹形式数据包也可列出启停删除）。
 - **Mod 依赖/冲突检查**：解析 Fabric/Quilt/Forge/NeoForge 的 Mod 描述文件，报告缺失前置、版本不满足（支持 `>=`/`~`/`^`/`*`/`||`/Maven 区间等范围）、重复 Mod id、breaks/conflicts 命中与无法解析的 jar。
-- **自更新检查**：查 GitHub Release（MistHowlJade/Spruce-Launcher）最新版并比较版本、按平台挑下载产物、展示更新日志，6 小时缓存+离线回退；**不自动替换运行中的程序**，下载后手动替换。
+- **自更新检查**：查 GitHub Release（MistHowlJade/Aetheris）最新版并比较版本、按平台挑下载产物、展示更新日志，6 小时缓存+离线回退；**不自动替换运行中的程序**，下载后手动替换。
 - **桌面快捷方式**：Windows `.lnk`（PowerShell COM，失败回退 `.bat`）/`.url`、macOS `.command`、Linux `.desktop`，可指向启动器本身或指定实例/服务器快速启动（不含账号/token，启动仍走正版登录）。
 - **英文 i18n 基础**：语言配置 zh/en（config `language`），覆盖 GUI 全部页签标题、启动页主要标签/按钮、更新/联机页与 CLI update/shortcut/language/lan 主要输出；其余历史文案仍为简体中文（覆盖范围诚实标注，逐步迁移）。
 - **联机助手**：局域网世界发现（监听组播 224.0.2.60:4445 解析 MOTD/端口，超时与防火墙/组播隔离诚实提示，一键加入）；直连助手（地址解析/SRV/延迟检测/一键加入参数）；服务器收藏分组/排序/手动移动、JSON 导入导出、与游戏 `servers.dat` NBT 互通（保留 icon/acceptTextures/hideAddress 与未知字段，导出自动备份；分组游戏不支持不写入）。P2P 陶瓦联机仅可行性说明与接口预留，未实现。
@@ -179,7 +179,7 @@ pip install pyinstaller
 python build.py          # 产物在 dist/ 下
 ```
 
-三平台打包（推荐）：把本项目推到 GitHub 仓库的 `main` 分支（或手动运行 Actions 里的「构建三平台启动器」workflow），会在 windows / macos / ubuntu runner 上分别打包，产物上传为 Actions artifact 并自动发布到 GitHub Release（`SpruceLauncher-windows.exe` / `SpruceLauncher-macos.zip` / `SpruceLauncher-linux`），直接下载对应平台文件即可。
+三平台打包（推荐）：把本项目推到 GitHub 仓库的 `main` 分支（或手动运行 Actions 里的「构建三平台启动器」workflow），会在 windows / macos / ubuntu runner 上分别打包，产物上传为 Actions artifact 并自动发布到 GitHub Release（`Aetheris-windows.exe` / `Aetheris-macos.zip` / `Aetheris-linux`），直接下载对应平台文件即可。
 
 注意：产物**未签名**。Windows 可能弹 SmartScreen 提示，macOS 需要右键「打开」或自行做签名与公证（notarization）后才能顺畅分发。
 
@@ -221,14 +221,14 @@ mc_launcher/
   gui.py          Tkinter 界面（主题系统）
   cli.py          命令行入口
 tests/            单元测试（python -m unittest discover -s tests -v）
-SpruceLauncher.spec / build.py / .github/workflows/build.yml   打包
+Aetheris.spec / build.py / .github/workflows/build.yml   打包
 ```
 
 ## 对标 PCL2 / HMCL 功能总览
 
 详细逐项状态与差距见 [ROADMAP.md](ROADMAP.md)。摘要（✅ 已实现｜🟡 部分｜⬜ 未实现｜🚫 不做）：
 
-| 领域 | 云杉现状 |
+| 领域 | Aetheris 现状 |
 |---|---|
 | 账号 | Microsoft 正版 🟡（需自备 Azure Client ID+Mojang 审核）、外置登录 ✅、多账号 ✅、皮肤/披风 ✅、离线登录 🚫（正版 only） |
 | 版本/加载器 | 官方版本 ✅、Fabric/Quilt ✅、Forge/NeoForge/OptiFine 🟡（官方 installer/BMCLAPI 索引）、LiteLoader 🟡、版本隔离 ✅、Java 自动下载 🟡 |
