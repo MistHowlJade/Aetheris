@@ -63,6 +63,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: 读取版本号
+        id: ver
+        run: echo "version=$(python3 -c "import re;print(re.search(r'__version__ = \"([^\"]+)\"', open('mc_launcher/__init__.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
       - name: 下载三平台产物
         uses: actions/download-artifact@v4
         with:
@@ -73,8 +77,8 @@ jobs:
       - name: 发布到 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0-build.${{ github.run_number }}
-          name: 云杉启动器 v0.2.0（构建 ${{ github.run_number }}）
+          tag_name: v${{ steps.ver.outputs.version }}-build.${{ github.run_number }}
+          name: 云杉启动器 v${{ steps.ver.outputs.version }}（构建 ${{ github.run_number }}）
           body: |
             云杉启动器（Spruce Launcher）：Minecraft Java 版全平台启动器（Windows / macOS / Linux），Microsoft 正版登录。
 
