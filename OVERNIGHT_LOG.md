@@ -350,3 +350,13 @@
 - 测试 301/301 通过，Xvfb GUI 冒烟标题「Aetheris 启动器」。
 - 源码包改名 ~/workspace/your_files/aetheris.zip；
   旧 spruce-launcher.zip（v0.16）保留。
+
+## v0.21.0 界面定版（2026-12-14）
+- D4/D5 设计稿落地为真软件后，按 unslop（Damir Sokolovsky
+  @heydamir，CC BY 4.0，github.com/heydamir/unslop）审计收尾：
+  审计清单与方向五句记在 DESIGN.md §10。砍眉题/装饰编号/胶囊化/
+  全屏夜景/假图注/符号状态/噪点装饰，保留暖中性底、发丝线、
+  纯文字导航、衬线大版本号、地层剖面一处色彩时刻。
+- 双主题跟随系统/浅/深持久化；306/306 测试通过；截图
+  v021-*.png 六张。推送 commit d2a68a31（含此前未推送的
+  v0.20 改动），源码包 aetheris.zip 已更新。

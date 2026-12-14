@@ -1,4 +1,4 @@
-"""Qt GUI 冒烟测试（v0.21）：offscreen 平台构建主窗口并遍历全部页面。
+"""Qt GUI 冒烟测试（v0.22）：offscreen 平台构建主窗口并遍历全部页面。
 
 无 PySide6 或缺系统图形库时跳过（CI 已装 libegl 等，见 workflow）。
 """
@@ -64,7 +64,12 @@ class TestQtGuiSmoke(unittest.TestCase):
         self.assertNotIn("旅行者", src)
         self.assertEqual(gui_qt.T.ACCENT, "#3e8c46")
         self.assertEqual(gui_qt.T.R_CARD, 0)
-        self.assertEqual(gui_qt.T.R_CTRL, 8)
+        self.assertEqual(gui_qt.T.R_CTRL, 4)
+        # 第二轮 unslop：快捷栏格子导航与黄色标语在位
+        self.assertEqual(gui_qt.NAV_BLOCKS["launch"], "grass")
+        self.assertEqual(gui_qt.NAV_BLOCKS["online"], "ender_pearl")
+        self.assertTrue(gui_qt.SPLASHES)
+        self.assertTrue(hasattr(self.win, "home_splash"))
         # unslop 审计防回潮：无大写眉题/装饰编号/符号状态/假图注
         for sign in ("AETHERIS —", "EST. 2026", "●", "★", "截图于",
                      "主世界 ·", "MINECRAFT 启动器"):
