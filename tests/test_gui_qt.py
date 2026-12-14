@@ -62,10 +62,10 @@ class TestQtGuiSmoke(unittest.TestCase):
         src = open(gui_qt.__file__, encoding="utf-8").read()
         self.assertNotIn("qlineargradient", src)
         self.assertNotIn("旅行者", src)
-        self.assertEqual(gui_qt.T.ACCENT, "#2aabee")
-        self.assertEqual(gui_qt.T.R_CARD, 16)
-        self.assertEqual(gui_qt.T.R_CTRL, 10)
-        # 第二轮 unslop（TG 方向）：纯白/纯黑 + TG 蓝 + 聊天列表导航
+        self.assertEqual(gui_qt.T.ACCENT, "#f16436")
+        self.assertEqual(gui_qt.T.R_CARD, 8)
+        self.assertEqual(gui_qt.T.R_CTRL, 6)
+        # 第二轮 unslop（CurseForge 方向）：纯白/纯黑 + CF 橙 + 双栏
         self.assertEqual(gui_qt.NAV_BLOCKS["launch"], "grass")
         self.assertEqual(gui_qt.NAV_BLOCKS["online"], "ender_pearl")
         self.assertTrue(gui_qt.SPLASHES)
@@ -73,15 +73,17 @@ class TestQtGuiSmoke(unittest.TestCase):
         self.assertEqual(gui_qt.T.BG, "#ffffff")
         self.assertEqual(gui_qt.T.D_BG, "#000000")
         self.assertTrue(hasattr(self.win, "nav_search"))
+        self.assertTrue(hasattr(self.win, "panel_versions"))
+        self.assertTrue(hasattr(self.win, "home_cards"))
         # unslop 审计防回潮：无大写眉题/装饰编号/符号状态/假图注
         for sign in ("AETHERIS —", "EST. 2026", "●", "★", "截图于",
                      "主世界 ·", "MINECRAFT 启动器"):
             self.assertNotIn(sign, src)
         # 点缀色固定草方块绿，旧配置颜色一律迁移
         self.win._set_accent("#3578c8")
-        self.assertEqual(gui_qt.T.ACCENT, "#2aabee")
+        self.assertEqual(gui_qt.T.ACCENT, "#f16436")
         self.win._set_accent("#7c5cff")
-        self.assertEqual(gui_qt.T.ACCENT, "#2aabee")
+        self.assertEqual(gui_qt.T.ACCENT, "#f16436")
 
     def test_theme_toggle(self):
         self.win._set_theme_mode("dark")
