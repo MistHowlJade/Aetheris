@@ -1,10 +1,11 @@
 """Aetheris Qt GUI（v0.22）：浅色 / 深色双主题。
 
 界面方向（审计见 DESIGN.md §10、§11）：第一轮 unslop 砍干净了
-slop，但安静编辑风成了新模板；第二轮注入性格——快捷栏格子导航
-（草方块/工作台/箱子/末影珍珠/熔炉 + 白色选中框）、主页黄色
-闪烁标语、真实材质地层剖面（矿石与基岩）、游戏式绿色斜面启动
-按钮、玩家腔文案。暖中性底只作安静的桌面。核心逻辑复用既有
+slop，但安静编辑风成了新模板；第二轮按用户指定改 Telegram 设计
+语言——纯白/纯黑双主题、TG 蓝唯一强调色、左侧聊天列表式导航
+（圆形方块头像 + 名称 + 副标题，选中蓝底白字）、顶部搜索胶囊、
+气泡式圆角卡片、TG 蓝胶囊启动按钮。Minecraft 性格（方块头像、
+地层剖面、黄色标语）保留但服从 TG 框架。核心逻辑复用既有
 模块；旧 Tkinter GUI（gui.py）保留为 fallback。
 
 设计方法采用 unslop（Damir Sokolovsky @heydamir，CC BY 4.0，
@@ -34,7 +35,7 @@ try:
                                    QGraphicsOpacityEffect, QHBoxLayout, QLabel,
                                    QLineEdit, QListWidget, QListWidgetItem,
                                    QMainWindow, QMessageBox, QPlainTextEdit,
-                                   QProgressBar, QPushButton, QScrollArea,
+                                   QProgressBar, QPushButton, QScrollArea, QStyle, QStyledItemDelegate,
                                    QSlider, QSpinBox, QStackedWidget,
                                    QVBoxLayout, QWidget)
     _QT_AVAILABLE = True
@@ -48,47 +49,47 @@ def qt_available() -> bool:
 
 # ---------------------------------------------------------------- 设计令牌
 class T:
-    """Design tokens：暖中性阶梯 + 唯一草绿点缀（unslop color pass）。"""
-    BG = "#f7f4ee"
-    SIDEBAR = "#ece3d2"
-    CARD = "#fdfbf7"
-    RAISED = "#efe9df"
-    BORDER = "#e3ddd0"
-    TEXT = "#1f1b16"
-    MUTED = "#5e554a"
-    FAINT = "#7b7266"
-    ACCENT = "#3e8c46"
-    ACCENT_DARK = "#2f6f37"
-    ACCENT_SOFT = "#e7efe4"
-    ACCENT_SOFT_DARK = "#26382b"
-    DANGER = "#b4553f"
-    R_CARD = 0
-    R_CTRL = 4
-    D_BG = "#161513"
-    D_SIDEBAR = "#12110f"
-    D_CARD = "#1c1a18"
-    D_RAISED = "#262421"
-    D_BORDER = "rgba(239,233,222,0.14)"
-    D_TEXT = "#efe9de"
-    D_MUTED = "#aaa398"
-    D_FAINT = "#8a847a"
+    """Design tokens：纯白/纯黑 + Telegram 蓝唯一强调色。"""
+    BG = "#ffffff"
+    SIDEBAR = "#ffffff"
+    CARD = "#f4f4f5"
+    RAISED = "#f0f0f2"
+    BORDER = "#e6e6e8"
+    TEXT = "#000000"
+    MUTED = "#707579"
+    FAINT = "#a2acb4"
+    ACCENT = "#2aabee"
+    ACCENT_DARK = "#1d8fd1"
+    ACCENT_SOFT = "#e3f2fb"
+    ACCENT_SOFT_DARK = "#12303f"
+    DANGER = "#e53935"
+    R_CARD = 16
+    R_CTRL = 10
+    D_BG = "#000000"
+    D_SIDEBAR = "#000000"
+    D_CARD = "#141416"
+    D_RAISED = "#1c1c1e"
+    D_BORDER = "rgba(255,255,255,0.14)"
+    D_TEXT = "#ffffff"
+    D_MUTED = "#8e8e93"
+    D_FAINT = "#636366"
 
 
-# 点缀色固定为草方块绿；旧配置里的其它颜色读到时统一迁移。
+# 点缀色固定为 Telegram 蓝；旧配置里的其它颜色读到时统一迁移。
 ACCENT_PRESETS_QT = {
-    "草方块绿": ("#3e8c46", "#2f6f37", "#e7efe4", "#26382b"),
+    "TG 蓝": ("#2aabee", "#1d8fd1", "#e3f2fb", "#12303f"),
 }
 
 
 def apply_accent(hex_color: str) -> str:
-    """把点缀色固定为草方块绿，忽略旧配置颜色。返回生效色。"""
+    """把点缀色固定为 Telegram 蓝，忽略旧配置颜色。返回生效色。"""
     color = str(hex_color or "").strip().lower()
     for accent, dark, soft, soft_dark in ACCENT_PRESETS_QT.values():
         if color == accent:
             T.ACCENT, T.ACCENT_DARK = accent, dark
             T.ACCENT_SOFT, T.ACCENT_SOFT_DARK = soft, soft_dark
             return accent
-    accent, dark, soft, soft_dark = ACCENT_PRESETS_QT["草方块绿"]
+    accent, dark, soft, soft_dark = ACCENT_PRESETS_QT["TG 蓝"]
     T.ACCENT, T.ACCENT_DARK = accent, dark
     T.ACCENT_SOFT, T.ACCENT_SOFT_DARK = soft, soft_dark
     return accent
@@ -104,9 +105,9 @@ def _qss(dark: bool = False) -> str:
     muted = T.D_MUTED if dark else T.MUTED
     faint = T.D_FAINT if dark else T.FAINT
     hover = raised
-    soft = "rgba(110,196,96,0.16)" if dark else T.ACCENT_SOFT
-    primary_bg = T.D_TEXT if dark else T.TEXT
-    primary_fg = "#161513" if dark else T.BG
+    soft = T.ACCENT_SOFT_DARK if dark else T.ACCENT_SOFT
+    primary_bg = T.ACCENT
+    primary_fg = "#ffffff"
     return f"""
     QWidget {{ color: {text}; font-size: 14px; background: transparent; }}
     QMainWindow {{ background: {bg}; }}
@@ -121,11 +122,11 @@ def _qss(dark: bool = False) -> str:
     QLabel#FieldLabel {{ color: {muted}; font-size: 12px; font-weight: 600; }}
     QLabel#StatNum {{ font-size: 15px; font-weight: 600; color: {text}; }}
     QLabel#StatLab {{ font-size: 12px; color: {muted}; }}
-    QFrame#Card {{ background: transparent; border: none;
-                   border-top: 1px solid {border}; border-radius: 0; }}
+    QFrame#Card {{ background: {card}; border: none;
+                   border-radius: 16px; }}
     QFrame#Hairline {{ background: {border}; border: none; max-height: 1px; }}
     QPushButton {{ background: transparent; color: {text};
-                   border: 1px solid {border}; border-radius: 4px;
+                   border: 1px solid {border}; border-radius: 10px;
                    padding: 8px 16px; font-size: 13px; }}
     QPushButton:hover {{ background: {hover}; }}
     QPushButton:pressed {{ background: {soft}; }}
@@ -148,51 +149,51 @@ def _qss(dark: bool = False) -> str:
     QPushButton#Ghost:focus, QPushButton#Link:focus {{ color: {text}; }}
     QLineEdit, QComboBox, QSpinBox {{
         background: {card}; color: {text};
-        border: 1px solid {border}; border-radius: 4px;
+        border: 1px solid transparent; border-radius: 12px;
         padding: 8px 12px; font-size: 13px;
         selection-background-color: {soft}; }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
         border: 1px solid {T.ACCENT}; }}
     QComboBox::drop-down {{ border: none; width: 28px; }}
     QComboBox QAbstractItemView {{ background: {card};
-        color: {text}; border: 1px solid {border}; border-radius: 4px;
+        color: {text}; border: 1px solid {border}; border-radius: 10px;
         padding: 4px; selection-background-color: {soft};
         selection-color: {text}; outline: none; }}
     QCheckBox {{ spacing: 8px; color: {text}; }}
-    QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px;
+    QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 10px;
         border: 1px solid {faint}; background: transparent; }}
     QCheckBox::indicator:checked {{ background: {T.ACCENT};
         border-color: {T.ACCENT}; }}
     QListWidget {{ background: transparent; border: none; outline: none; }}
-    QListWidget::item {{ padding: 8px; border: none;
-        border-bottom: 1px solid {border}; color: {text}; }}
+    QListWidget::item {{ padding: 10px 12px; border: none;
+        border-bottom: 1px solid {border}; color: {text};
+        border-radius: 12px; }}
     QListWidget::item:hover {{ background: {hover}; }}
-    QListWidget::item:selected {{ background: {soft}; color: {text};
-                                  font-weight: 600;
-                                  border-left: 3px solid {T.ACCENT}; }}
+    QListWidget::item:selected {{ background: {T.ACCENT};
+                                  color: #ffffff; font-weight: 600; }}
     QPlainTextEdit {{ background: {card}; color: {text};
-        border: 1px solid {border}; border-radius: 4px; padding: 8px 12px;
+        border: 1px solid {border}; border-radius: 10px; padding: 8px 12px;
         font-family: "Cascadia Code", "Consolas", "DejaVu Sans Mono", monospace;
         font-size: 12px; }}
-    QPlainTextEdit#LogView {{ background: #12110f;
-                              color: #efe9de; border: none; }}
-    QProgressBar {{ background: #2b2b26; border: 1px solid {border};
+    QPlainTextEdit#LogView {{ background: #0a0a0a;
+                              color: #f2f2f7; border: none; }}
+    QProgressBar {{ background: {hover}; border: 1px solid {border};
                     border-radius: 2px; height: 8px; text-align: center;
                     color: transparent; }}
-    QProgressBar::chunk {{ border-radius: 1px; background: #7ee83c; }}
+    QProgressBar::chunk {{ border-radius: 1px; background: {T.ACCENT}; }}
     QSlider::groove:horizontal {{ height: 4px; background: {border}; }}
     QSlider::sub-page:horizontal {{ height: 4px; background: {T.ACCENT}; }}
     QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0;
-        border-radius: 4px; background: {primary_bg};
+        border-radius: 10px; background: {primary_bg};
         border: 1px solid {border}; }}
     QScrollArea {{ border: none; background: transparent; }}
     QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-    QScrollBar::handle:vertical {{ background: {faint}; border-radius: 4px;
+    QScrollBar::handle:vertical {{ background: {faint}; border-radius: 10px;
                                    min-height: 36px; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
         height: 0; }}
     QToolTip {{ background: {text}; color: {bg}; border: none;
-                border-radius: 4px; padding: 4px 8px; font-size: 12px; }}
+                border-radius: 10px; padding: 4px 8px; font-size: 12px; }}
     """
 
 def _font(size: int = 13, bold: bool = False, serif: bool = False,
@@ -806,11 +807,17 @@ class PixelSceneWidget(QWidget):
             self._scenes[self._dark] = _pixel_scene(
                 152, 100, night=self._dark, seed=7)
         p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
         outer = self.rect().adjusted(0, 0, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(outer, 16, 16)
+        p.save()
+        p.setClipPath(path)
         p.drawImage(outer, self._scenes[self._dark])
-        p.setPen(QPen(QColor("#1e1c18"), 2))
+        p.restore()
+        p.setPen(QPen(QColor(T.D_BORDER if self._dark else T.BORDER), 1))
         p.setBrush(Qt.NoBrush)
-        p.drawRect(outer)
+        p.drawPath(path)
         p.end()
 
 
@@ -818,7 +825,7 @@ class PixelSceneWidget(QWidget):
 PixelStrip = PixelSceneWidget
 
 class LaunchButton(QPushButton):
-    """启动按钮：游戏式绿色斜面（亮顶暗底），文字带投影。"""
+    """启动按钮：Telegram 蓝胶囊，白字，悬停加深。"""
 
     def __init__(self, text: str, parent=None):
         super().__init__(text, parent)
@@ -857,41 +864,22 @@ class LaunchButton(QPushButton):
 
     def paintEvent(self, _ev):  # noqa: N802
         p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
         rect = self.rect().adjusted(0, 1, -1, -1)
         if not self.isEnabled():
-            top, bot, fg = QColor("#8a8a84"), QColor("#6e6e68"), \
-                QColor("#d8d8d2")
+            base, fg = QColor(T.D_RAISED if self._dark else T.RAISED), \
+                QColor(T.D_FAINT if self._dark else T.FAINT)
         else:
-            lift = int(18 * self._hover_t)
-            top = QColor(108 + lift, 186 + lift, 84 + lift)
-            bot = QColor(72 + lift, 140 + lift, 54 + lift)
+            base = QColor(T.ACCENT).darker(100 + int(12 * self._hover_t))
             fg = QColor("#ffffff")
             if self.isDown():
-                rect = rect.adjusted(0, 2, 0, 0)
-        # 斜面：上亮下暗，左右中调，黑描边——游戏按钮的长相
-        p.fillRect(rect, bot)
-        p.fillRect(rect.adjusted(0, 0, 0, -rect.height() // 2), top)
-        p.setPen(QPen(QColor(255, 255, 255, 110), 2))
-        p.drawLine(rect.left() + 1, rect.top() + 1,
-                   rect.right() - 1, rect.top() + 1)
-        p.drawLine(rect.left() + 1, rect.top() + 1,
-                   rect.left() + 1, rect.bottom() - 1)
-        p.setPen(QPen(QColor(0, 0, 0, 90), 2))
-        p.drawLine(rect.left() + 1, rect.bottom() - 1,
-                   rect.right() - 1, rect.bottom() - 1)
-        p.drawLine(rect.right() - 1, rect.top() + 1,
-                   rect.right() - 1, rect.bottom() - 1)
-        p.setPen(QPen(QColor("#1e2b18"), 1))
-        p.setBrush(Qt.NoBrush)
-        p.drawRect(rect)
-        if self.hasFocus():
-            p.setPen(QPen(QColor("#ffffff"), 2))
-            p.drawRect(rect.adjusted(2, 2, -2, -2))
-        p.setFont(_font(17, bold=True))
-        shadow = rect.adjusted(2, 2, 0, 0)
-        p.setPen(QColor(38, 64, 28, 200))
-        p.drawText(shadow, Qt.AlignCenter, self.text())
+                base = base.darker(108)
+        p.setPen(QPen(QColor("#ffffff"), 2) if self.hasFocus()
+                 else Qt.NoPen)
+        p.setBrush(base)
+        p.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
         p.setPen(fg)
+        p.setFont(_font(16, bold=True))
         p.drawText(rect, Qt.AlignCenter, self.text())
         p.end()
 
@@ -900,8 +888,15 @@ class LaunchButton(QPushButton):
 GradientButton = LaunchButton
 
 
+# 一级导航副标题（TG 聊天列表的第二行）
+NAV_SUBS = {"launch": "选版本，进游戏", "content": "整合包 · Mod · 光影",
+            "instances": "实例 · 存档 · 截图", "online": "局域网 · 服务器",
+            "settings": "账户 · 日志 · 更新"}
+
+
 class NavButton(QWidget):
-    """侧栏导航：快捷栏格子 + 方块物件，选中套白色选中框。"""
+    """侧栏导航：Telegram 聊天列表行——圆形头像 + 名称 + 副标题，
+    选中蓝底白字，悬停浅灰。"""
     clicked = Signal(str)
 
     def __init__(self, key: str, icon: str, text: str, parent=None,
@@ -912,13 +907,16 @@ class NavButton(QWidget):
         self._selected = False
         self._hover = False
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(52)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(56, 0, 12, 0)
-        lay.setSpacing(8)
+        self.setFixedHeight(64)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(72, 10, 12, 10)
+        lay.setSpacing(2)
         self.label = QLabel(text)
-        self.label.setFont(_font(15))
+        self.label.setFont(_font(15, bold=True))
+        self.sub = QLabel(NAV_SUBS.get(key, ""))
+        self.sub.setFont(_font(13))
         lay.addWidget(self.label)
+        lay.addWidget(self.sub)
         lay.addStretch(1)
 
     def set_dark(self, dark: bool) -> None:
@@ -927,11 +925,15 @@ class NavButton(QWidget):
 
     def set_selected(self, on: bool) -> None:
         self._selected = on
-        text = T.D_TEXT if self._dark else T.TEXT
-        muted = T.D_MUTED if self._dark else T.MUTED
-        self.label.setFont(_font(15, bold=on))
+        if on:
+            fg, sub = "#ffffff", "rgba(255,255,255,0.75)"
+        else:
+            fg = T.D_TEXT if self._dark else T.TEXT
+            sub = T.D_MUTED if self._dark else T.MUTED
         self.label.setStyleSheet(
-            f"color:{text if on else muted};background:transparent;")
+            f"color:{fg};background:transparent;")
+        self.sub.setStyleSheet(
+            f"color:{sub};background:transparent;")
         self.update()
 
     def enterEvent(self, ev):  # noqa: N802
@@ -949,33 +951,24 @@ class NavButton(QWidget):
 
     def paintEvent(self, _ev):  # noqa: N802
         p = QPainter(self)
-        if self._selected or self._hover:
+        p.setRenderHint(QPainter.Antialiasing)
+        if self._selected:
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(T.D_RAISED if self._dark else T.RAISED)
-                       if self._selected else
-                       QColor(255, 255, 255, 14) if self._dark
-                       else QColor(31, 27, 22, 12))
-            p.drawRect(self.rect().adjusted(0, 0, -1, -1))
-        # 物品栏格子：凹槽斜面（上左暗、下右亮）
-        slot = self.rect().adjusted(4, 6, -self.width() + 44, -6)
-        p.fillRect(slot, QColor("#26241f" if self._dark else "#cfc6b2"))
-        p.setPen(QPen(QColor("#17150f" if self._dark else "#8f8672"), 2))
-        p.drawLine(slot.left() + 1, slot.top() + 1,
-                   slot.right() - 1, slot.top() + 1)
-        p.drawLine(slot.left() + 1, slot.top() + 1,
-                   slot.left() + 1, slot.bottom() - 1)
-        p.setPen(QPen(QColor("#4a463c" if self._dark else "#f4efe2"), 2))
-        p.drawLine(slot.left() + 1, slot.bottom() - 1,
-                   slot.right() - 1, slot.bottom() - 1)
-        p.drawLine(slot.right() - 1, slot.top() + 1,
-                   slot.right() - 1, slot.bottom() - 1)
+            p.setBrush(QColor(T.ACCENT))
+            p.drawRect(self.rect())
+        elif self._hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.D_RAISED if self._dark else T.RAISED))
+            p.drawRect(self.rect())
+        # 圆形头像：方块纹理裁成圆（TG 头像位）
+        from PySide6.QtGui import QPainterPath as _Path
+        circle = _Path()
+        circle.addEllipse(12, 10, 44, 44)
+        p.save()
+        p.setClipPath(circle)
         kind = NAV_BLOCKS.get(self.key, "grass")
-        p.drawPixmap(slot.left() + 4, slot.top() + 4,
-                     _block_pixmap(kind, 32, self._dark))
-        if self._selected:  # 快捷栏白色选中框
-            p.setPen(QPen(QColor("#ffffff" if self._dark else "#2b2b26"), 3))
-            p.setBrush(Qt.NoBrush)
-            p.drawRect(slot.adjusted(-2, -2, 2, 2))
+        p.drawPixmap(12, 10, _block_pixmap(kind, 44, self._dark))
+        p.restore()
         p.end()
 
 # ---------------------------------------------------------------- 基础控件
@@ -1049,7 +1042,7 @@ def _card(title: str = "", subtitle: str = "",
     card = QFrame()
     card.setObjectName("Card")
     lay = QVBoxLayout(card)
-    lay.setContentsMargins(0, 16, 0, 8)
+    lay.setContentsMargins(16, 14, 16, 14)
     lay.setSpacing(12)
     if title:
         head = QHBoxLayout()
@@ -1195,6 +1188,8 @@ class ListCard(QWidget):
         self.toolbar.addStretch(1)
         lay.addLayout(self.toolbar)
         self.list = QListWidget()
+        self.list.setTextElideMode(Qt.ElideNone)
+        self.list.setWordWrap(True)
         self.list.setMinimumHeight(96)
         self.list.setMaximumHeight(176)
         lay.addWidget(self.list, 1)
@@ -1226,6 +1221,52 @@ class ListCard(QWidget):
     def show_text(self, text: str) -> None:
         self.detail.setPlainText(str(text))
         self.detail.setVisible(bool(str(text).strip()))
+
+
+
+class ChatRowDelegate(QStyledItemDelegate):
+    """TG 聊天列表行：圆形头像 + 标题 + 灰副标题，选中蓝底白字。"""
+
+    def __init__(self, window, parent=None):
+        super().__init__(parent)
+        self._win = window
+
+    def paint(self, painter, option, index):
+        dark = getattr(self._win, "_dark", False)
+        selected = bool(option.state & QStyle.State_Selected)
+        rect = option.rect.adjusted(0, 1, 0, -1)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        if selected:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(T.ACCENT))
+            painter.drawRoundedRect(rect, 12, 12)
+        icon = index.data(Qt.DecorationRole)
+        if icon is not None:
+            path = QPainterPath()
+            path.addEllipse(rect.left() + 10, rect.top() + 8, 40, 40)
+            painter.save()
+            painter.setClipPath(path)
+            painter.drawPixmap(rect.left() + 10, rect.top() + 8,
+                               icon.pixmap(40, 40))
+            painter.restore()
+        text = str(index.data(Qt.DisplayRole) or "")
+        title, _, sub = text.partition("\n")
+        fg = "#ffffff" if selected else (T.D_TEXT if dark else T.TEXT)
+        muted = ("rgba(255,255,255,0.75)" if selected
+                 else (T.D_MUTED if dark else T.MUTED))
+        x = rect.left() + 62
+        painter.setPen(QColor(fg))
+        painter.setFont(_font(14, bold=True))
+        painter.drawText(x, rect.top() + 24, title)
+        if sub:
+            painter.setPen(QColor(muted))
+            painter.setFont(_font(12))
+            painter.drawText(x, rect.top() + 44, sub)
+        painter.restore()
+
+    def sizeHint(self, option, index):  # noqa: N802
+        return QSize(0, 56)
 
 
 # ---------------------------------------------------------------- 主窗口
@@ -1338,9 +1379,9 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setFixedWidth(240)
+        side.setFixedWidth(300)
         lay = QVBoxLayout(side)
-        lay.setContentsMargins(24, 24, 16, 24)
+        lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(0)
         head = QHBoxLayout()
         head.setSpacing(12)
@@ -1355,13 +1396,23 @@ class MainWindow(QMainWindow):
         head.addLayout(titles)
         head.addStretch(1)
         lay.addLayout(head)
-        lay.addSpacing(32)
+        lay.addSpacing(16)
+        self.nav_search = QLineEdit()
+        self.nav_search.setPlaceholderText("搜索")
+        self.nav_search.setClearButtonEnabled(True)
+        self.nav_search.textChanged.connect(self._filter_nav)
+        lay.addWidget(self.nav_search)
+        lay.addSpacing(12)
         self._nav = {}
+        nav_box = QVBoxLayout()
+        nav_box.setContentsMargins(-16, 0, -16, 0)
+        nav_box.setSpacing(0)
         for i, (key, icon, text, _subs) in enumerate(SECTIONS, 1):
             btn = NavButton(key, icon, text, index=i)
             btn.clicked.connect(lambda k: self.show_section(k))
             self._nav[key] = btn
-            lay.addWidget(btn)
+            nav_box.addWidget(btn)
+        lay.addLayout(nav_box)
         lay.addStretch(1)
         line = QFrame()
         line.setObjectName("Hairline")
@@ -1387,6 +1438,12 @@ class MainWindow(QMainWindow):
             "settings", "account")
         lay.addWidget(acct)
         return side
+
+    def _filter_nav(self, text: str) -> None:
+        q = (text or "").strip()
+        for key, btn in self._nav.items():
+            hay = btn.label.text() + NAV_SUBS.get(key, "")
+            btn.setVisible(not q or q in hay)
 
     def _build_topbar(self) -> QWidget:
         bar = QWidget()
@@ -1709,7 +1766,7 @@ class MainWindow(QMainWindow):
         left.addLayout(_section_label("01", "准备进游戏"))
         left.addSpacing(16)
         self.home_version_big = _label(
-            self.cfg.selected_version or "—", "", 64, bold=True)
+            self.cfg.selected_version or "—", "", 40, bold=True)
         self.home_version_big.setWordWrap(False)
         left.addWidget(self.home_version_big)
         self.home_splash = SplashWidget()
@@ -1800,10 +1857,13 @@ class MainWindow(QMainWindow):
         ver_col = column("02", "已安装版本")
         self.installed_list = QListWidget()
         self.installed_list.setWordWrap(True)
-        self.installed_list.setMaximumHeight(120)
+        self.installed_list.setMaximumHeight(176)
         self.installed_list.itemClicked.connect(
             lambda item: self._select_version(
                 item.data(Qt.UserRole) or item.text().splitlines()[0]))
+        self.installed_list.setItemDelegate(ChatRowDelegate(self, self.installed_list))
+        self.installed_list.setTextElideMode(Qt.ElideNone)
+        self.installed_list.setWordWrap(True)
         self.installed_list.setHorizontalScrollBarPolicy(
             Qt.ScrollBarAlwaysOff)
         ver_col.addWidget(self.installed_list)
@@ -1826,7 +1886,10 @@ class MainWindow(QMainWindow):
         inst_col = column("03", "实例")
         self.home_instance_list = QListWidget()
         self.home_instance_list.setWordWrap(True)
-        self.home_instance_list.setMaximumHeight(120)
+        self.home_instance_list.setMaximumHeight(176)
+        self.home_instance_list.setItemDelegate(ChatRowDelegate(self, self.home_instance_list))
+        self.home_instance_list.setTextElideMode(Qt.ElideNone)
+        self.home_instance_list.setWordWrap(True)
         self.home_instance_list.setHorizontalScrollBarPolicy(
             Qt.ScrollBarAlwaysOff)
         inst_col.addWidget(self.home_instance_list)
@@ -1849,7 +1912,10 @@ class MainWindow(QMainWindow):
         info_col = column("04", "最近游玩")
         self.recent_list = QListWidget()
         self.recent_list.setWordWrap(True)
-        self.recent_list.setMaximumHeight(104)
+        self.recent_list.setMaximumHeight(176)
+        self.recent_list.setItemDelegate(ChatRowDelegate(self, self.recent_list))
+        self.recent_list.setTextElideMode(Qt.ElideNone)
+        self.recent_list.setWordWrap(True)
         self.recent_list.setHorizontalScrollBarPolicy(
             Qt.ScrollBarAlwaysOff)
         info_col.addWidget(self.recent_list)
@@ -1927,9 +1993,12 @@ class MainWindow(QMainWindow):
                 ordered.remove(self.cfg.selected_version)
                 ordered.insert(0, self.cfg.selected_version)
             for v in ordered:
+                mark = "当前版本" if v == self.cfg.selected_version \
+                    else "已安装"
                 item = QListWidgetItem(
-                    QIcon(_block_pixmap("grass", 24, self._dark)), v)
-                item.setSizeHint(QSize(0, 36))
+                    QIcon(_block_pixmap("grass", 36, self._dark)),
+                    f"{v}\n{mark}")
+                item.setSizeHint(QSize(0, 56))
                 item.setData(Qt.UserRole, v)
                 self.installed_list.addItem(item)
             has_versions = bool(dash.installed_versions)
@@ -1947,9 +2016,10 @@ class MainWindow(QMainWindow):
                         f"{card.get('loader') or 'vanilla'}"
                         + (f" · {mods} 个 Mod" if mods else ""))
                 item = QListWidgetItem(
-                    QIcon(_block_pixmap("chest", 24, self._dark)), text)
+                    QIcon(_block_pixmap("chest", 36, self._dark)),
+                    text.replace(" · ", "\n", 1))
                 item.setToolTip(text)
-                item.setSizeHint(QSize(0, 40))
+                item.setSizeHint(QSize(0, 56))
                 self.home_instance_list.addItem(item)
             has_instances = bool(dash.instances)
             self.home_instance_list.setVisible(has_instances)
@@ -1962,9 +2032,10 @@ class MainWindow(QMainWindow):
                          f"{when} · {rec.version}"
                          + (f" · {mins} 分钟" if mins else ""))
                 item = QListWidgetItem(
-                    QIcon(_block_pixmap("log", 24, self._dark)), label)
+                    QIcon(_block_pixmap("log", 36, self._dark)),
+                    label.replace(" · ", "\n", 1))
                 item.setToolTip(label)
-                item.setSizeHint(QSize(0, 40))
+                item.setSizeHint(QSize(0, 56))
                 self.recent_list.addItem(item)
             self.recent_list.setVisible(bool(dash.recent))
             self.recent_empty.setVisible(not dash.recent)
