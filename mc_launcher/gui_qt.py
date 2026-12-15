@@ -6,15 +6,13 @@
 程序绘制的 Minecraft 像素风景（白天/夜晚），让玻璃有东西
 可透。圆角大而连续（同心圆角），深浅双主题。Qt 无真实
 折射，用半透明填充 + 高光渐变描边 + 预渲染背景模拟。
-核心逻辑复用既有模块；旧 Tkinter GUI（gui.py）保留 fallback。
+核心逻辑复用既有模块。
 
 设计方法采用 unslop（Damir Sokolovsky @heydamir，CC BY 4.0，
 https://github.com/heydamir/unslop），本文件为其适配成果。
 """
 from __future__ import annotations
 
-import math
-import os
 import random
 import sys
 import threading
@@ -25,7 +23,7 @@ from . import __version__
 from .config import LauncherConfig
 
 try:
-    from PySide6.QtCore import (QEasingCurve, QObject, Property, QPropertyAnimation,
+    from PySide6.QtCore import (QEasingCurve, QObject, QPropertyAnimation,
                                 QSize, Qt, QTimer,
                                 QVariantAnimation,
                                 QThread, Signal)
@@ -33,7 +31,7 @@ try:
                                QLinearGradient,
                                QPainter, QPainterPath, QPen, QPixmap)
     from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox,
-                                   QFileDialog, QFrame, QGraphicsDropShadowEffect,
+                                   QFileDialog, QFrame,
                                    QGraphicsOpacityEffect, QHBoxLayout, QLabel,
                                    QLineEdit, QListWidget, QListWidgetItem,
                                    QMainWindow, QMessageBox, QPlainTextEdit,
@@ -41,7 +39,7 @@ try:
                                    QSlider, QSpinBox, QStackedWidget,
                                    QVBoxLayout, QWidget)
     _QT_AVAILABLE = True
-except Exception:  # pragma: no cover - 无 Qt 环境走 Tk fallback
+except Exception:  # pragma: no cover - 无 Qt 环境由入口报错提示
     _QT_AVAILABLE = False
 
 
@@ -64,12 +62,9 @@ class T:
     ACCENT_DARK = "#0060df"
     ACCENT_SOFT = "rgba(10,132,255,0.18)"
     ACCENT_SOFT_DARK = "rgba(10,132,255,0.32)"
-    TITLEBAR = "rgba(255,255,255,0.62)"
-    D_TITLEBAR = "rgba(30,42,56,0.45)"
     DANGER = "#ff453a"
     R_CARD = 20
     R_CTRL = 16
-    D_BG = "#0d1622"
     D_SIDEBAR = "rgba(28,40,54,0.62)"
     D_CARD = "rgba(30,44,60,0.64)"
     D_RAISED = "rgba(255,255,255,0.12)"
@@ -228,11 +223,6 @@ def _font(size: int = 13, bold: bool = False, serif: bool = False,
     return f
 
 
-def _shadow(widget, blur: int = 16, dy: int = 2, alpha: int = 36) -> None:
-    """玻璃材质自带柔影，保留空实现兼容旧调用。"""
-    widget.setGraphicsEffect(None)
-
-
 # ---------------------------------------------------------------- 自定义绘制
 def _grass_pixmap(size: int = 32, night: bool = False) -> "QPixmap":
     """程序绘制的平面草方块（16x16 像素放大，nearest 质感）。"""
@@ -251,7 +241,6 @@ def _grass_pixmap(size: int = 32, night: bool = False) -> "QPixmap":
             img.setPixelColor(x, y, QColor(c))
     return QPixmap.fromImage(img).scaled(
         size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
-
 
 
 # 方块纹理：16x16 像素程序绘制，nearest 放大（第二轮 unslop 的材质来源）
@@ -395,11 +384,6 @@ def _block_pixmap(kind: str, size: int = 32,
     return QPixmap.fromImage(_block_image(kind, night)).scaled(
         size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
 
-
-# 一级导航的快捷栏格子：一格一个游戏物件
-NAV_BLOCKS = {"launch": "grass", "content": "crafting",
-              "instances": "chest", "online": "ender_pearl",
-              "settings": "furnace"}
 
 # 主页黄色标语：随机一句玩家话（游戏主菜单的闪烁标语，只换句不闪）
 SPLASHES = ["挖矿记得带火把!", "今晚下矿吗?", "钻石在脚下!",
@@ -976,9 +960,6 @@ class PixelSceneWidget(QWidget):
         p.end()
 
 
-# 旧名兼容
-PixelStrip = PixelSceneWidget
-
 class LaunchButton(QPushButton):
     """启动按钮： tinted Liquid Glass 胶囊（系统蓝玻璃+高光）。"""
 
@@ -1041,16 +1022,6 @@ class LaunchButton(QPushButton):
         p.setFont(_font(16, bold=True))
         p.drawText(rect, Qt.AlignCenter, self.text())
         p.end()
-
-
-# 旧名兼容
-GradientButton = LaunchButton
-
-
-# 一级导航副标题（次左栏列表与无障碍说明用）
-NAV_SUBS = {"launch": "选版本，进游戏", "content": "游戏 · 整合包 · Mod",
-            "instances": "实例 · 存档 · 截图", "online": "局域网 · 服务器",
-            "settings": "账户 · 游戏设置 · 工具"}
 
 
 class NavButton(QWidget):
@@ -1206,39 +1177,6 @@ def _btn(text: str, kind: str = "", on_click=None) -> "QPushButton":
     return b
 
 
-_TITLE_BLOCKS = [("版本", "grass"), ("实例", "chest"), ("最近", "log"),
-                 ("公告", "bookshelf"), ("Mod", "enchanting"),
-                 ("整合包", "chest"), ("资源包", "bookshelf"),
-                 ("光影", "diamond_ore"), ("数据包", "bookshelf"),
-                 ("下载", "iron_block"), ("存档", "grass"),
-                 ("世界", "grass"), ("截图", "sand"),
-                 ("服务器", "ender_pearl"), ("联机", "ender_pearl"),
-                 ("账户", "iron_block"), ("皮肤", "iron_block"),
-                 ("日志", "bookshelf"), ("崩溃", "tnt"),
-                 ("性能", "redstone_ore"), ("内存", "redstone_ore"),
-                 ("Java", "furnace"), ("更新", "diamond_ore"),
-                 ("设置", "furnace"), ("清理", "sand"),
-                 ("备份", "chest"), ("导入", "chest"),
-                 ("导出", "chest")]
-
-
-def _title_block(title: str) -> str:
-    for word, kind in _TITLE_BLOCKS:
-        if word in title:
-            return kind
-    return ""
-
-
-def _section_label(number: str, title: str) -> "QHBoxLayout":
-    """区块标题：小方块图标 + 名称（number 保留兼容旧调用）。"""
-    row = QHBoxLayout()
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(8)
-    row.addWidget(_label(title, "SectionLabel", 13, True))
-    row.addStretch(1)
-    return row
-
-
 def _card(title: str = "", subtitle: str = "",
           index: str = "") -> tuple:
     """返回 (section, content_layout)：透明区块 + 顶部发丝线。"""
@@ -1278,11 +1216,6 @@ def _row(*widgets, spacing: int = 8, stretch_last: bool = False) -> "QHBoxLayout
             lay.addWidget(w, 1 if (stretch_last and i == len(widgets) - 1) else 0)
     return lay
 
-
-def _empty_hint(text: str) -> "QLabel":
-    lab = _label(text, "Muted", 12)
-    lab.setMinimumHeight(40)
-    return lab
 
 class Worker(QObject):
     """后台任务：fn(log, progress) 在 daemon 线程跑，结果回主线程。
@@ -1453,14 +1386,17 @@ class ListCard(QWidget):
         if labels:
             self.list.setCurrentRow(0)
 
-    def selected(self):
+    def selected(self, hint: bool = True):
         row = self.list.currentRow()
-        return self._items[row] if 0 <= row < len(self._items) else None
+        if 0 <= row < len(self._items):
+            return self._items[row]
+        if hint:
+            self.show_text("请先选中一项。")
+        return None
 
     def show_text(self, text: str) -> None:
         self.detail.setPlainText(str(text))
         self.detail.setVisible(bool(str(text).strip()))
-
 
 
 class ChatRowDelegate(QStyledItemDelegate):
@@ -1899,11 +1835,6 @@ class MainWindow(QMainWindow):
         scroll.setWidget(wrap)
         return scroll
 
-    def _register(self, key: str, widget: QWidget) -> QWidget:
-        page = self._page_scroll(widget)
-        self.pages[key] = page
-        self.stack.addWidget(page)
-        return widget
 
     def show_section(self, section: str, page: str = "") -> None:
         subs = dict((k, s) for k, _i, _t, s in SECTIONS)[section]
@@ -1945,8 +1876,8 @@ class MainWindow(QMainWindow):
         if refresh:
             try:
                 refresh()
-            except Exception:
-                pass
+            except Exception as exc:
+                self.log(f"刷新页面失败：{exc}")
 
     def _section_page(self, section: str, builders: dict) -> None:
         """PCL2 页结构：左侧白色分类列表 + 右侧浅蓝底卡片内容。
@@ -2014,8 +1945,11 @@ class MainWindow(QMainWindow):
         if busy_btn is not None:
             busy = list(busy_btn) if isinstance(
                 busy_btn, (list, tuple)) else [busy_btn]
-            for btn in busy:
-                btn.setEnabled(False)
+        sender = self.sender()
+        if isinstance(sender, QPushButton) and sender not in busy:
+            busy.append(sender)  # 防连点重复发起同一操作
+        for btn in busy:
+            btn.setEnabled(False)
 
         def _done(result):
             for btn in busy:
@@ -2052,6 +1986,9 @@ class MainWindow(QMainWindow):
             self.status_line.setText(text.splitlines()[0][:90] if text else "")
         if hasattr(self, "home_status"):
             self.home_status.setText(text.splitlines()[0][:60] if text else "")
+        if text.startswith("游戏进程 PID") and hasattr(
+                self, "home_cancel_btn"):
+            self.home_cancel_btn.hide()  # 游戏已运行，取消下载无意义
 
     def _on_progress(self, done: int, total: int, msg: str) -> None:
         if getattr(self, "_closing", False):
@@ -2228,13 +2165,6 @@ class MainWindow(QMainWindow):
                                     self._cancel_launch)
         self.home_cancel_btn.hide()
         play.addWidget(self.home_cancel_btn)
-        # 兼容旧引用
-        self.home_loader_label = self.home_meta_label
-        self.home_account_label = self.home_last_label
-        self.home_dir_label = _label("", "Muted", 12)
-        self.home_dir_label.hide()
-        self.home_env_label = _label("", "Muted", 12)
-        self.home_env_label.hide()
         lay.addWidget(panel)
 
         # ---- 右侧卡片列 ----
@@ -2498,25 +2428,17 @@ class MainWindow(QMainWindow):
                 self.notice_label.setText(ann.title)
             else:
                 self.notice_label.setText("暂无公告")
-            self.home_dir_label.setText(
-                f"游戏目录：{self.cfg.game_dir}")
-            self.home_dir_label.setToolTip(self.cfg.game_dir)
             version = self.cfg.selected_version or (
                 dash.installed_versions[0]
                 if dash.installed_versions else "")
             if version:
                 self._select_version(version)
             self._sync_home_meta()
-            self._sync_panel_and_cards(dash, ordered)
 
         self.run_async(work, on_done=done,
                        on_fail=lambda m: self.notice_label.setText(
                            f"刷新失败：{m}"))
 
-
-    def _sync_panel_and_cards(self, dash, ordered) -> None:
-        """PCL2 布局无次左栏/封面卡，保留空实现兼容刷新流程。"""
-        return None
 
     # ---------------- 启动设置 ----------------
     def _build_launch(self) -> QWidget:
@@ -3421,7 +3343,7 @@ class MainWindow(QMainWindow):
             return
         from .datapacks import toggle_datapack
         try:
-            toggle_datapack(self.cfg.game_path, world, item.name)
+            toggle_datapack(self.cfg.game_path, world, item.path)
         except Exception as exc:
             self.dp_card.show_text(f"操作失败：{exc}")
         self._refresh_datapacks()
@@ -3436,7 +3358,7 @@ class MainWindow(QMainWindow):
             return
         from .datapacks import delete_datapack
         try:
-            delete_datapack(self.cfg.game_path, world, item.name)
+            delete_datapack(self.cfg.game_path, world, item.path)
         except Exception as exc:
             self.dp_card.show_text(f"删除失败：{exc}")
         self._refresh_datapacks()
@@ -3497,6 +3419,8 @@ class MainWindow(QMainWindow):
         self.threads_spin.setRange(1, 64)
         self.threads_spin.setValue(self.cfg.download_threads)
         clay.addLayout(_field("并发下载线程数", self.threads_spin))
+        self.repair_dry = QCheckBox("修复前只检查不下载（dry-run）")
+        clay.addWidget(self.repair_dry)
         clay.addLayout(_row(_btn("保存设置", "Primary",
                                  self._save_download_settings),
                             _btn("校验并修复当前版本文件", "",
@@ -3598,9 +3522,11 @@ class MainWindow(QMainWindow):
 
         def work(log, prog):
             from .installer import repair_version
-            report = repair_version(version, cfg.game_path, progress=prog,
-                                    manifest=self.manifest,
-                                    source=cfg.download_source)
+            report = repair_version(
+                version, cfg.game_path, progress=prog,
+                manifest=self.manifest, source=cfg.download_source,
+                dry_run=bool(getattr(self, "repair_dry", None)
+                             and self.repair_dry.isChecked()))
             return report.summary() if hasattr(report, "summary") else str(report)
 
         self.run_async(work, on_done=self.dl_card.show_text,
@@ -3863,6 +3789,10 @@ class MainWindow(QMainWindow):
         if backup is None:
             return
         path = backup.get("path") if isinstance(backup, dict) else backup
+        if QMessageBox.question(self, "删除备份",
+                                f"删除备份 {Path(str(path)).name}？") \
+                != QMessageBox.Yes:
+            return
         from .backup import delete_backup
         try:
             delete_backup(Path(str(path)))
@@ -3883,7 +3813,7 @@ class MainWindow(QMainWindow):
         def work(log, _p):
             from .worlds import copy_world
             out = copy_world(self.cfg.game_path, name, new_name.strip())
-            return f"复制完成：{out}"
+            return f"复制完成：{out.get('world', '')}"
 
         self.run_async(work, on_done=lambda t: (self.world_card.show_text(t),
                                                 self._refresh_worlds()),
@@ -3902,7 +3832,7 @@ class MainWindow(QMainWindow):
         def work(log, _p):
             from .worlds import rename_world
             out = rename_world(self.cfg.game_path, name, new_name.strip())
-            return f"重命名完成：{out}"
+            return f"重命名完成：{out.get('world', '')}"
 
         self.run_async(work, on_done=lambda t: (self.world_card.show_text(t),
                                                 self._refresh_worlds()),
@@ -3919,8 +3849,8 @@ class MainWindow(QMainWindow):
 
         def work(log, _p):
             from .worlds import delete_world
-            out = delete_world(self.cfg.game_path, name)
-            return f"已删除（备份于 {out}）"
+            out = delete_world(self.cfg.game_path, name, confirm=True)
+            return f"已删除（备份于 {out.get('backup_path', '')}）"
 
         self.run_async(work, on_done=lambda t: (self.world_card.show_text(t),
                                                 self._refresh_worlds()),
@@ -3963,7 +3893,7 @@ class MainWindow(QMainWindow):
             self.shot_card.show_text("暂无截图。")
 
     def _preview_screenshot(self) -> None:
-        shot = self.shot_card.selected()
+        shot = self.shot_card.selected(hint=False)
         if shot is None:
             return
         pix = QPixmap(str(shot.path))
@@ -4111,6 +4041,11 @@ class MainWindow(QMainWindow):
     def _delete_server(self) -> None:
         entry = self.server_card.selected()
         if entry is None:
+            self.server_card.show_text("请先选中要删除的服务器。")
+            return
+        if QMessageBox.question(self, "删除服务器",
+                                f"删除服务器「{entry.name}」？") \
+                != QMessageBox.Yes:
             return
         from .servers import ServerStore
         try:
@@ -4171,6 +4106,14 @@ class MainWindow(QMainWindow):
                              _btn("上传皮肤文件", "", self._upload_skin),
                              _btn("重置皮肤", "", self._reset_skin),
                              _btn("隐藏披风", "", self._hide_cape)))
+        self.skin_variant = AetherCombo()
+        self.skin_variant.addItems(["classic", "slim"])
+        sklay.addLayout(_field("皮肤模型（classic 经典 / slim 纤细）",
+                               self.skin_variant))
+        self.cape_id = QLineEdit()
+        self.cape_id.setPlaceholderText("披风 ID（查看皮肤信息可得）")
+        sklay.addLayout(_row(self.cape_id,
+                             _btn("启用披风", "", self._set_cape)))
         self.skin_url = QLineEdit()
         self.skin_url.setPlaceholderText("皮肤图片 URL")
         sklay.addLayout(_row(self.skin_url,
@@ -4269,7 +4212,10 @@ class MainWindow(QMainWindow):
             acct = Account(kind="authlib", display_name=profile.name,
                            uuid=profile.uuid, username=user, server_url=url)
             store.add(acct)
-            store.tokens.save_refresh_token(session.access_token, acct.token_key)
+            import json as _json
+            store.tokens.save_refresh_token(_json.dumps({
+                "access_token": session.access_token,
+                "client_token": session.client_token}), acct.token_key)
             return profile
 
         def done(profile):
@@ -4319,7 +4265,7 @@ class MainWindow(QMainWindow):
             return
 
         def work(log, _p):
-            client.upload_skin_file(Path(path))
+            client.upload_skin_file(Path(path), self.skin_variant.currentText())
             return "皮肤已上传。"
 
         self.run_async(work, on_done=self.acct_card.show_text,
@@ -4332,11 +4278,27 @@ class MainWindow(QMainWindow):
             return
 
         def work(log, _p):
-            client.set_skin_url(url)
+            client.set_skin_url(url, self.skin_variant.currentText())
             return "皮肤已设置。"
 
         self.run_async(work, on_done=self.acct_card.show_text,
                        on_fail=lambda m: self.acct_card.show_text(f"设置失败：{m}"))
+
+    def _set_cape(self) -> None:
+        client = self._skin_client()
+        cape_id = self.cape_id.text().strip()
+        if client is None or not cape_id:
+            if client is not None:
+                self.acct_card.show_text("请先填披风 ID。")
+            return
+
+        def work(log, _p):
+            client.set_cape(cape_id)
+            return "披风已启用。"
+
+        self.run_async(work, on_done=self.acct_card.show_text,
+                       on_fail=lambda m: self.acct_card.show_text(
+                           f"启用披风失败：{m}"))
 
     def _reset_skin(self) -> None:
         client = self._skin_client()
@@ -4409,7 +4371,8 @@ class MainWindow(QMainWindow):
             lab.setFixedWidth(180)
             row.addWidget(lab)
             if spec.type == "bool":
-                widget = QCheckBox()
+                widget = QCheckBox(spec.label)
+                lab.setText("")
                 widget.setChecked(str(raw).lower() == "true")
             elif spec.choices:
                 widget = AetherCombo()
@@ -4424,20 +4387,20 @@ class MainWindow(QMainWindow):
         self.options_status.setText("已加载当前 options.txt（未知键将原样保留）。")
 
     def _save_options(self) -> None:
-        from .options import set_option
-        changed = 0
+        from .options import set_options
+        values = {}
+        for key, (spec, widget) in self._option_widgets.items():
+            if spec.type == "bool":
+                values[key] = widget.isChecked()
+            elif spec.choices:
+                values[key] = widget.currentText()
+            else:
+                values[key] = widget.text().strip()
         try:
-            for key, (spec, widget) in self._option_widgets.items():
-                if spec.type == "bool":
-                    value = widget.isChecked()
-                elif spec.choices:
-                    value = widget.currentText()
-                else:
-                    value = widget.text().strip()
-                set_option(self.cfg.game_path, key, value)
-                changed += 1
+            changed = set_options(self.cfg.game_path, values)
         except Exception as exc:
-            self.options_status.setText(f"保存失败：{exc}")
+            self.options_status.setText(
+                f"保存失败（未写入任何更改）：{exc}")
             return
         self.options_status.setText(f"已保存 {changed} 项设置（已自动备份）。")
 
@@ -4535,7 +4498,10 @@ class MainWindow(QMainWindow):
             return clean_items(paths, self.cfg.game_path)
 
         def done(result):
-            self.clean_card.show_text(f"清理完成：{result}")
+            self.clean_card.show_text(
+                f"清理完成：删除 {len(result.get('deleted', []))} 项，"
+                f"释放 {result.get('freed_bytes', 0)} 字节"
+                if isinstance(result, dict) else f"清理完成：{result}")
             self._cleanup_items = []
             self._refresh_logs()
 
@@ -4575,10 +4541,11 @@ class MainWindow(QMainWindow):
         mem = system_memory()
         rec = recommend_memory(mem.get("total_mb"),
                                mod_count=self._mod_count())
+        total = mem.get("total_mb")
         self.perf_card.show_text(
-            f"系统内存：{mem}\n推荐分配：{rec}（已应用到启动设置滑杆）"
-            if not isinstance(rec, dict) else
-            f"系统内存：{mem}\n内存推荐：{rec}")
+            f"系统内存：{total} MB\n" if total else "系统内存：未知\n"
+            f"推荐分配：{rec.get('recommended_mb')} MB"
+            f"（{rec.get('reason', '')}，已应用到启动设置滑杆）")
         mb = rec.get("recommended_mb") if isinstance(rec, dict) else rec
         if isinstance(mb, (int, float)) and hasattr(self, "memory_slider"):
             self.memory_slider.setValue(int(mb))
@@ -4703,6 +4670,12 @@ class MainWindow(QMainWindow):
         c0lay.addLayout(_field("主题模式", self.theme_segmented))
         lay.addWidget(card0)
         card2, c2lay = _card("桌面快捷方式与语言")
+        self.shortcut_instance = QLineEdit()
+        self.shortcut_instance.setPlaceholderText("实例名（可空）")
+        self.shortcut_server = QLineEdit()
+        self.shortcut_server.setPlaceholderText("服务器地址（可空）")
+        c2lay.addLayout(_row(self.shortcut_instance,
+                             self.shortcut_server))
         c2lay.addWidget(_btn("创建桌面快捷方式", "", self._create_shortcut))
         self.language_combo = AetherCombo()
         self.language_combo.addItems(["zh", "en"])
@@ -4716,8 +4689,9 @@ class MainWindow(QMainWindow):
     def _check_update(self) -> None:
         def work(log, _p):
             from .updater import check_for_update
-            result = check_for_update(__version__)
-            return result.summary() if hasattr(result, "summary") else str(result)
+            result = check_for_update(__version__, force=True)
+            self._update_url = result.download_url()
+            return result.summary()
 
         self.update_status.setText("正在检查更新…")
         self.run_async(work, on_done=self.update_status.setText,
@@ -4725,12 +4699,15 @@ class MainWindow(QMainWindow):
                            f"检查失败：{m}"))
 
     def _open_release(self) -> None:
-        webbrowser.open("https://github.com/MistHowlJade/Aetheris/releases")
+        webbrowser.open(getattr(self, "_update_url", "")
+                        or "https://github.com/MistHowlJade/Aetheris/releases")
 
     def _create_shortcut(self) -> None:
         try:
             from .shortcuts import create_shortcut
-            result = create_shortcut()
+            result = create_shortcut(
+                instance=self.shortcut_instance.text().strip(),
+                server=self.shortcut_server.text().strip())
             path = getattr(result, "path", result)
             self.update_status.setText(f"快捷方式已创建：{path}")
         except Exception as exc:
@@ -4744,8 +4721,8 @@ class MainWindow(QMainWindow):
 
 def main(argv: list | None = None) -> int:
     if not _QT_AVAILABLE:
-        from .gui import main as tk_main
-        return tk_main()
+        print("PySide6 不可用，请安装 PySide6-Essentials。", file=sys.stderr)
+        return 1
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName("Aetheris")
     app.setFont(_font(13))

@@ -28,8 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .download import DownloadEngine, DownloadError, download_file, file_ok
-from .instances import Instance, InstanceStore, sanitize_name
+from .download import DownloadEngine, download_file, file_ok
+from .instances import Instance, InstanceStore
 
 # progress(done_items, total_items, message)
 ModpackProgress = Callable[[int, int, str], None]
@@ -159,11 +159,6 @@ def safe_join(base: Path, relative: str) -> Path:
     return target
 
 
-def _is_safe_member(name: str) -> bool:
-    rel = str(name or "").replace("\\", "/")
-    if not rel or rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
-        return False
-    return ".." not in rel.split("/")
 
 
 # ------------------------------------------------------------ 格式识别

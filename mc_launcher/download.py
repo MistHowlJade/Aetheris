@@ -31,8 +31,6 @@ ProgressCallback = Callable[[int, "int | None", str], None]
 
 USER_AGENT = "aetheris/0.17.0"
 
-DOWNLOAD_SOURCES = ("official", "bmclapi")
-BMCLAPI_BASE = "https://bmclapi2.bangbang93.com"
 
 # (原域名, 原路径前缀或 "", BMCLAPI 路径前缀)
 # 路径前缀非空时仅当原路径以该前缀开头才重写，并剥掉该前缀。

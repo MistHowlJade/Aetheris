@@ -102,6 +102,8 @@ class AccountStore:
             raw_list = data
         else:
             raw_list = []
+        if not isinstance(raw_list, list):
+            raw_list = []
         seen: set[str] = set()
         for raw in raw_list:
             if not isinstance(raw, dict):

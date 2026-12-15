@@ -35,7 +35,6 @@ ACCENT_PRESETS = {
     "草方块绿": "#3e8c46", "启动器蓝": "#3578c8", "石墨灰": "#5f6b76",
     "砖红": "#b4553f", "落日橙": "#d9822b",
 }
-DEFAULT_ACCENT = "#3e8c46"
 
 
 def state_dir() -> Path:

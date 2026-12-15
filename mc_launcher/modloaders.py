@@ -26,12 +26,11 @@ import copy
 import json
 import shutil
 import subprocess
-import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable
 
-from .download import USER_AGENT, download_file, fetch_json, fetch_text
+from .download import download_file, fetch_json, fetch_text
 from .installer import (InstallProgress, InstallResult, client_jar_path,
                         install_version, version_dir)
 
@@ -593,9 +592,6 @@ def list_optifine_versions(game_version: str) -> list[dict]:
         fetch_json(f"{OPTIFINE_BMCLAPI}/{game_version}"), game_version)
 
 
-def optifine_version_id(game_version: str, patch: str,
-                        typ: str = "HD_U") -> str:
-    return f"{game_version}-OptiFine_{typ}_{patch}"
 
 
 def download_optifine(game_dir: Path, entry: dict,

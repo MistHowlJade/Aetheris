@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import platform
 import re
-import sys
 
 
 def mojang_os_name(system: str | None = None) -> str:

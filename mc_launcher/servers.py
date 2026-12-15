@@ -458,7 +458,8 @@ class ServerEntry:
     @classmethod
     def from_dict(cls, data: dict) -> "ServerEntry":
         known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
-        return cls(**{k: v for k, v in (data or {}).items() if k in known})
+        data = data if isinstance(data, dict) else {}
+        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 def default_servers_path() -> Path:
@@ -478,10 +479,11 @@ class ServerStore:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             entries = []
-            for item in data.get("servers", []) if isinstance(data, dict) else []:
+            raw = data.get("servers", []) if isinstance(data, dict) else []
+            for item in raw if isinstance(raw, list) else []:
                 try:
                     entries.append(ServerEntry.from_dict(item))
-                except (ServerError, TypeError):
+                except (ServerError, TypeError, AttributeError, ValueError):
                     continue  # 跳过损坏条目，不让整个列表打不开
             return entries
         except (OSError, json.JSONDecodeError):

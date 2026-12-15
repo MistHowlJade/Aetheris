@@ -32,7 +32,7 @@ import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .instances import Instance, InstanceStore, sanitize_name
+from .instances import Instance, InstanceStore
 
 CONTENT_DIRS = ("mods", "config", "resourcepacks", "shaderpacks",
                 "kubejs", "scripts", "defaultconfigs", "globalresources",

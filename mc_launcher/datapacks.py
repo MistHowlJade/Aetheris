@@ -13,19 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Union
 
-from .backup import list_worlds  # 世界列表复用备份模块（含 level.dat 校验）
+from .backup import _dir_size, _validate_world_name, list_worlds
 from .content import DISABLED_SUFFIX
 
 __all__ = ["list_worlds", "DatapackItem", "datapacks_dir",
            "list_datapacks", "find_datapack", "import_datapack",
            "set_datapack_enabled", "toggle_datapack", "delete_datapack"]
-
-
-def _validate_world_name(world_name: str) -> str:
-    name = str(world_name or "").strip()
-    if not name or name in (".", "..") or "/" in name or "\\" in name:
-        raise ValueError(f"非法的世界名称：{world_name!r}")
-    return name
 
 
 def world_dir(game_dir: Union[str, Path], world: str) -> Path:
@@ -98,17 +91,6 @@ def _read_mcmeta(path: Path, is_dir: bool) -> tuple[int | None, str]:
     except (OSError, zipfile.BadZipFile, KeyError):
         pass
     return None, ""
-
-
-def _dir_size(path: Path) -> int:
-    total = 0
-    for file_path in path.rglob("*"):
-        if file_path.is_file():
-            try:
-                total += file_path.stat().st_size
-            except OSError:
-                pass
-    return total
 
 
 def list_datapacks(game_dir: Union[str, Path],

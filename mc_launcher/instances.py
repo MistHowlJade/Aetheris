@@ -50,7 +50,9 @@ class Instance:
         self.loader = loader if loader in LOADERS else "vanilla"
         self.isolated = bool(self.isolated)
         from .isolation import ISOLATED_DIRS
-        chosen = [d for d in (self.isolated_dirs or []) if d in ISOLATED_DIRS]
+        dirs = self.isolated_dirs if isinstance(
+            self.isolated_dirs, (list, tuple)) else []
+        chosen = [d for d in dirs if d in ISOLATED_DIRS]
         self.isolated_dirs = chosen or list(ISOLATED_DIRS)
         try:
             self.memory_mb = max(512, min(int(self.memory_mb), 65536))
@@ -63,7 +65,8 @@ class Instance:
     @classmethod
     def from_dict(cls, data: dict) -> "Instance":
         known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
-        return cls(**{k: v for k, v in (data or {}).items() if k in known})
+        data = data if isinstance(data, dict) else {}
+        return cls(**{k: v for k, v in data.items() if k in known})
 
     def effective_game_dir(self, base_game_dir: Union[str, Path]) -> Path:
         """实际游戏目录：显式 game_dir 优先（相对路径相对于 base），
@@ -137,6 +140,8 @@ class InstanceStore:
         elif isinstance(data, list):  # 容忍纯列表格式
             raw_list = data
         else:
+            raw_list = []
+        if not isinstance(raw_list, list):
             raw_list = []
         seen: set[str] = set()
         for raw in raw_list:

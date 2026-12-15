@@ -337,6 +337,18 @@ def set_option(game_dir: Union[str, Path], key: str, value) -> tuple[str, str | 
     return old, formatted, made_backup
 
 
+def set_options(game_dir: Union[str, Path], values: dict) -> int:
+    """批量改设置：全部校验通过才写文件（备份只生成一次）。
+
+    任一值非法时抛错且 options.txt / .bak 都不被改动。
+    """
+    options = load_options(game_dir)
+    for key, value in values.items():
+        options.set(key, value)  # 仅内存，validate 在此抛错
+    options.save()
+    return len(values)
+
+
 def restore_backup(game_dir: Union[str, Path]) -> Path:
     """把 options.txt.bak 原子恢复为 options.txt，返回恢复后的路径。
 
