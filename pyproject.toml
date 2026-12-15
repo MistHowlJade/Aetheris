@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aetheris"
-version = "0.23.0"
+version = "0.23.1"
 description = "Aetheris 启动器：Minecraft Java 版全平台启动器（Microsoft 正版登录）"
 requires-python = ">=3.10"
 # GUI 依赖 PySide6-Essentials（Qt 界面，v0.19）；keyring 可选，用于安全保存登录状态
