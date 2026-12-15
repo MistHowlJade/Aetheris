@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","description":"主窗口的最小权限：前端只通过 HTTP 与本机 sidecar 通信，不调用 Tauri IPC，因此不授予任何插件权限，也不开放 remote URL 的 IPC 访问。","identifier":"default","permissions":["core:default"],"windows":["main"]}

@@ -1,10 +1,22 @@
 __pycache__/
 *.pyc
-build/
-dist/
+/build/
+# 只忽略仓库根的打包产物 dist/；frontend/dist 随仓库发布
+# （供 Python 服务同源托管），不能被根规则挡住。
+/dist/
+!frontend/dist/
+!frontend/dist/**
 *.egg-info/
 .minecraft/
 mc-launcher-cache/
 *.part
 runtimes/
 backups/
+node_modules/
+frontend/node_modules/
+src-tauri/target/
+src-tauri/binaries/
+src-tauri/gen/
+*.local
+*.tsbuildinfo
+.DS_Store

@@ -1,0 +1,8 @@
+node_modules/
+*.local
+*.tsbuildinfo
+.DS_Store
+# dist 随仓库发布（供 Python 服务同源托管）。
+# 仓库根 .gitignore 有 dist/ 规则，这里显式反忽略 frontend/dist。
+!dist/
+!dist/**

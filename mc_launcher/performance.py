@@ -238,7 +238,7 @@ def recommend_memory(total_mb: int | None = None,
         cap = avail_cap if cap is None else min(cap, avail_cap)
     recommended = want if cap is None else min(want, cap)
     recommended = max(1024, (recommended // 256) * 256)
-    reason = f"按{why}估算需要约 {want} MB"
+    reason = f"按 {why} 估算需要约 {want} MB"
     if cap is not None and recommended < want:
         reason += (f"，但受系统内存限制"
                    f"（总 {total_mb or '?'} MB"

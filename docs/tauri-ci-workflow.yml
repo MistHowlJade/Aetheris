@@ -1,0 +1,200 @@
+# ============================================================
+# Tauri 版三平台构建 workflow（草稿，未启用）
+#
+# 本文件只是草稿：GitHub App 无 workflows 权限，需经浏览器登录 GitHub 后
+# 手动提交为 .github/workflows/tauri-build.yml 才会生效。
+#
+# 启用前的前提：
+#   1. frontend/ 已就绪且提交了 package-lock.json（npm ci 需要）；
+#   2. mc_launcher 已实现 serve 子命令（stdout 打印 {"port","token"} 握手行，
+#      托管 frontend/dist，冻结时从 sys._MEIPASS/frontend/dist 读取）。
+#
+# 与现有 .github/workflows/build.yml（Qt 版）的关系：
+#   两者都会发 Release 且 tag 规则相同（v<version>-build.<run_number>），
+#   run_number 按 workflow 分别计数、不会撞 tag，但会产生两份重复 Release。
+#   切换到 Tauri 版时应二选一：停用/删除 build.yml，或把本 workflow 的
+#   push 触发保持注释、只手动触发。因此下面默认只有 workflow_dispatch。
+# ============================================================
+
+name: 构建三平台启动器（Tauri）
+
+on:
+  workflow_dispatch:
+  # 正式切换后取消下面注释，并同时停用旧 build.yml 的 push 触发：
+  # push:
+  #   branches: [main]
+
+permissions:
+  contents: write   # 发布 Release 需要
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+            artifact: Aetheris-windows
+          # macos-latest 现为 Apple Silicon（arm64）；Intel Mac 暂无产物，
+          # 如需支持要另加 x86_64 构建（sidecar 也需单独在 Intel 上打包，
+          # PyInstaller 不能交叉编译，universal 包需两份 sidecar lipo 合并）。
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app dmg
+            artifact: Aetheris-macos
+          # 固定 22.04：AppImage 的 glibc 基线更低、兼容面更广；
+          # 若该 runner 下线，改 ubuntu-latest 亦可（webkit2gtk-4.1 同样有包）。
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage deb
+            artifact: Aetheris-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: 安装 Tauri 系统依赖（仅 Linux）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev patchelf \
+            build-essential curl wget file \
+            libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+      - name: 构建前端
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
+      - name: 安装打包工具与可选依赖
+        # PySide6 仅供单元测试导入 gui_qt，sidecar 打包时会被 spec 排除
+        run: pip install pyinstaller keyring PySide6-Essentials
+
+      - name: 运行单元测试
+        env:
+          QT_QPA_PLATFORM: offscreen
+        shell: bash
+        run: python -m unittest discover -s tests -v
+
+      - name: 同步版本号到 Tauri 配置
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, re
+          version = re.search(r'__version__ = "([^"]+)"',
+                              open('mc_launcher/__init__.py').read()).group(1)
+          conf_path = 'src-tauri/tauri.conf.json'
+          conf = json.load(open(conf_path))
+          conf['version'] = version
+          json.dump(conf, open(conf_path, 'w'), ensure_ascii=False, indent=2)
+          cargo_path = 'src-tauri/Cargo.toml'
+          cargo = open(cargo_path).read()
+          cargo = re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', cargo, count=1)
+          open(cargo_path, 'w').write(cargo)
+          print('version synced to', version)
+          PY
+
+      - name: 生成 Tauri 图标（二进制图标不入库，CI 现生成）
+        run: python scripts/make_icons.py
+
+      - name: PyInstaller 打包 sidecar
+        shell: bash
+        run: pyinstaller --clean --noconfirm Aetheris-core.spec
+
+      - name: sidecar 按 Tauri externalBin 规范改名
+        # Tauri 要求 sidecar 文件名为 <name>-<target-triple>[.exe]，
+        # 放在 tauri.conf.json 的 bundle.externalBin 指向的 binaries/ 下；
+        # 打包后会被去掉 triple 后缀、放到主程序同目录。
+        shell: bash
+        run: |
+          set -e
+          mkdir -p src-tauri/binaries
+          case "${{ runner.os }}" in
+            Windows) cp dist/aetheris-core.exe "src-tauri/binaries/aetheris-core-${{ matrix.target }}.exe" ;;
+            *)       cp dist/aetheris-core "src-tauri/binaries/aetheris-core-${{ matrix.target }}"
+                     chmod +x "src-tauri/binaries/aetheris-core-${{ matrix.target }}" ;;
+          esac
+          ls -lh src-tauri/binaries/
+
+      - name: Tauri 构建
+        shell: bash
+        # 用 npx 拉官方 CLI 预编译版，避免 cargo install tauri-cli 的长时间编译；
+        # --bundles 放在最后（其值为空格分隔的多个包格式）。
+        run: npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: 整理产物文件名
+        shell: bash
+        run: |
+          set -e
+          mkdir -p dist-release
+          bundle_dir="src-tauri/target/${{ matrix.target }}/release/bundle"
+          case "${{ runner.os }}" in
+            Windows)
+              cp "$bundle_dir"/nsis/*-setup.exe dist-release/Aetheris-windows-setup.exe ;;
+            macOS)
+              cp "$bundle_dir"/dmg/*.dmg dist-release/Aetheris-macos.dmg ;;
+            Linux)
+              cp "$bundle_dir"/appimage/*.AppImage dist-release/Aetheris-linux.AppImage
+              chmod +x dist-release/Aetheris-linux.AppImage
+              cp "$bundle_dir"/deb/*.deb dist-release/Aetheris-linux.deb ;;
+          esac
+          ls -lh dist-release/
+
+      - name: 上传构建产物（未签名）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 读取版本号
+        id: ver
+        run: echo "version=$(python3 -c "import re;print(re.search(r'__version__ = \"([^\"]+)\"', open('mc_launcher/__init__.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
+      - name: 下载三平台产物
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: 列出待发布文件
+        run: ls -lh release-assets/
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}-build.${{ github.run_number }}
+          name: Aetheris 启动器 v${{ steps.ver.outputs.version }}（构建 ${{ github.run_number }}）
+          body: |
+            Aetheris 启动器：Minecraft Java 版全平台启动器（Windows / macOS / Linux），Microsoft 正版登录。
+
+            下载对应平台文件即可运行（未签名：Windows 运行 Aetheris-windows-setup.exe 安装，
+            可能弹 SmartScreen 提示；macOS 打开 Aetheris-macos.dmg 后把 Aetheris 拖入
+            「应用程序」并右键「打开」（仅 Apple Silicon）；Linux 用 Aetheris-linux.AppImage
+            （需先 `chmod +x`）或 Aetheris-linux.deb 安装）。
+            正版登录需自备 Azure Client ID 并通过 Mojang 应用审核，见 README。
+          files: release-assets/*
+          fail_on_unmatched_files: true

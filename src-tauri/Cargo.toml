@@ -1,0 +1,21 @@
+[package]
+name = "aetheris"
+# 与 mc_launcher/__init__.py 的 __version__ 保持一致（CI 会同步 tauri.conf.json 与此处）
+version = "0.24.0"
+description = "Aetheris 启动器（Tauri 桌面壳，业务逻辑在 Python sidecar 中）"
+edition = "2021"
+
+# 桌面端单二进制即可，不需要 lib 入口（移动端才需要）
+[[bin]]
+name = "aetheris"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# 只用 tauri 本体 + serde_json 解析 sidecar 握手行；
+# 不引入 shell 插件：sidecar 用 std::process 直接拉起，权限面最小。
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

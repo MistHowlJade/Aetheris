@@ -1,5 +1,28 @@
 # 更新日志
 
+## v0.25.0（2026-12-15）
+- 界面换 Web 前端：React + Liquid Glass 17 页（`frontend/`，构建产物
+  `frontend/dist` 入库），本地 API 服务（`mc_launcher/api.py`，仅绑
+  127.0.0.1、token 鉴权、SSE 任务进度）同源托管；无参数启动即起服务
+  并用浏览器打开带 token 的地址。旧 Qt 界面保留 `--qt` 入口，
+  PySide6 改为可选依赖（`pip install .[qt]`）。
+- Tauri 桌面壳（`src-tauri/`）：拉起 Python sidecar（`serve` 子命令，
+  stdout JSON 握手端口/token），webview 导航到本地服务；关壳关 stdin，
+  sidecar 监听 stdin EOF 自行退出防孤儿（`--no-stdin-watch` 可关，
+  终端手动跑不监听）。壳与 sidecar 打包待 CI 构建验证。
+- 静态文件鉴权适配浏览器导航：GET 静态/截图文件与 SSE 允许 `?token=`，
+  静态以 query 通过时下发 HttpOnly cookie 供子资源（JS/CSS/chunk）使用；
+  API 仍须 `X-Aetheris-Token` 请求头，cookie/query 不能调 API。
+- 前端与后端真实路由逐项对齐（版本安装/修复、内容启停删、Modrinth
+  下载、整合包本地导入、世界备份恢复、账户设备码+外置登录、服务器
+  ping、性能预设、崩溃分析、更新/Java 下载等）；无后端能力不留假按钮
+  （离线账户、假公告、Modrinth 整合包一键装均已移除/改真实流程）。
+- 打包改 Web 版：`Aetheris.spec` 内含 `frontend/dist`、排除
+  PySide6/tkinter；serve 的 dist 查找顺序为环境变量
+  `AETHERIS_FRONTEND_DIST` > PyInstaller 冻结目录 > 仓库 `frontend/dist`。
+- 真端到端体验修复：静态子资源 401 白屏（cookie 方案）、已禁用数据包
+  启停/删除 404、favicon 404、性能推荐文案空格。
+
 ## v0.24.0（2026-12-15）
 - 深度 QA（Xvfb 真窗口逐页操作 + 边界测试）找 bug 并全修：
   配置/实例/服务器 JSON 类型损坏不再启动崩溃或静默旧数据；
