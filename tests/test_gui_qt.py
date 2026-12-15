@@ -1,4 +1,4 @@
-"""Qt GUI 冒烟测试（v0.22）：offscreen 平台构建主窗口并遍历全部页面。
+"""Qt GUI 冒烟测试（v0.23，PCL2 式界面）：offscreen 平台构建主窗口并遍历全部页面。
 
 无 PySide6 或缺系统图形库时跳过（CI 已装 libegl 等，见 workflow）。
 """
@@ -47,8 +47,10 @@ class TestQtGuiSmoke(unittest.TestCase):
     def test_home_and_launch_widgets(self):
         self.win.show_section("launch", "home")
         self.app.processEvents()
-        # 主页：衬线大版本号 + 带框地层剖面，无问候语
+        # 主页：PCL2 左侧启动面板 + 右侧卡片，无问候语
         self.assertTrue(hasattr(self.win, "home_launch_btn"))
+        self.assertEqual(self.win.home_launch_btn.text(), "启动游戏")
+        self.assertTrue(hasattr(self.win, "account_avatar"))
         self.assertTrue(hasattr(self.win, "home_version_combo"))
         self.assertTrue(hasattr(self.win, "installed_list"))
         self.assertFalse(hasattr(self.win, "hero_greet"))
@@ -62,28 +64,27 @@ class TestQtGuiSmoke(unittest.TestCase):
         src = open(gui_qt.__file__, encoding="utf-8").read()
         self.assertNotIn("qlineargradient", src)
         self.assertNotIn("旅行者", src)
-        self.assertEqual(gui_qt.T.ACCENT, "#f16436")
-        self.assertEqual(gui_qt.T.R_CARD, 8)
-        self.assertEqual(gui_qt.T.R_CTRL, 6)
-        # 第二轮 unslop（CurseForge 方向）：纯白/纯黑 + CF 橙 + 双栏
-        self.assertEqual(gui_qt.NAV_BLOCKS["launch"], "grass")
-        self.assertEqual(gui_qt.NAV_BLOCKS["online"], "ender_pearl")
-        self.assertTrue(gui_qt.SPLASHES)
-        self.assertTrue(hasattr(self.win, "home_splash"))
-        self.assertEqual(gui_qt.T.BG, "#ffffff")
-        self.assertEqual(gui_qt.T.D_BG, "#000000")
-        self.assertTrue(hasattr(self.win, "nav_search"))
-        self.assertTrue(hasattr(self.win, "panel_versions"))
-        self.assertTrue(hasattr(self.win, "home_cards"))
+        # v0.23 照 PCL2：蓝主色 + 浅蓝底白卡 + 顶部导航五项
+        self.assertEqual(gui_qt.T.ACCENT, "#0b5cad")
+        self.assertEqual(gui_qt.T.TITLEBAR, "#0e6fd8")
+        self.assertEqual(gui_qt.T.BG, "#d9e9f6")
+        self.assertEqual(gui_qt.T.CARD, "#ffffff")
+        self.assertEqual(gui_qt.T.R_CARD, 6)
+        self.assertEqual(gui_qt.T.R_CTRL, 4)
+        self.assertEqual([s[2] for s in SECTIONS],
+                         ["启动", "下载", "联机", "设置", "更多"])
+        self.assertTrue(hasattr(self.win, "titlebar"))
+        self.assertTrue(hasattr(self.win, "latest_list"))
+        self.assertIn("download", self.win._side_items)
         # unslop 审计防回潮：无大写眉题/装饰编号/符号状态/假图注
         for sign in ("AETHERIS —", "EST. 2026", "●", "★", "截图于",
-                     "主世界 ·", "MINECRAFT 启动器"):
+                     "主世界 ·", "MINECRAFT 启动器", "#f16436"):
             self.assertNotIn(sign, src)
-        # 点缀色固定草方块绿，旧配置颜色一律迁移
-        self.win._set_accent("#3578c8")
-        self.assertEqual(gui_qt.T.ACCENT, "#f16436")
+        # 主色固定 PCL 蓝，旧配置颜色一律迁移
+        self.win._set_accent("#f16436")
+        self.assertEqual(gui_qt.T.ACCENT, "#0b5cad")
         self.win._set_accent("#7c5cff")
-        self.assertEqual(gui_qt.T.ACCENT, "#f16436")
+        self.assertEqual(gui_qt.T.ACCENT, "#0b5cad")
 
     def test_theme_toggle(self):
         self.win._set_theme_mode("dark")

@@ -1,10 +1,10 @@
 # Aetheris 启动器
 
-Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.22）。名字源自 Aether（以太，古希腊人认为天界的神秘物质）。
+Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.23）。名字源自 Aether（以太，古希腊人认为天界的神秘物质）。
 
 对标 PCL2/HMCL 的功能清单与差距见 [ROADMAP.md](ROADMAP.md)；界面设计研究与规范见 [DESIGN.md](DESIGN.md)。
 
-一个 Windows / macOS / Linux 通用的 **Minecraft Java 版**启动器，核心逻辑 Python 3 标准库实现，界面为 PySide6（Qt）GUI（v0.22，旧 Tkinter 界面保留为 `--tk` fallback）。支持 Microsoft 正版登录、官方版本下载与启动。
+一个 Windows / macOS / Linux 通用的 **Minecraft Java 版**启动器，核心逻辑 Python 3 标准库实现，界面为 PySide6（Qt）GUI（v0.23，旧 Tkinter 界面保留为 `--tk` fallback）。支持 Microsoft 正版登录、官方版本下载与启动。
 
 > 本项目与 Mojang / Microsoft 无关。启动游戏需要你自己拥有 Minecraft Java 版正版账号；本启动器**不支持离线/盗版启动**。
 
@@ -18,7 +18,7 @@ Minecraft Java 版全平台桌面启动器（Windows / macOS / Linux，v0.22）�
 - **皮肤/披风**：查看当前皮肤/披风与可用披风、预览图、上传皮肤 PNG 或用 URL 更换（classic/slim）、重置皮肤、切换/隐藏披风（需 Microsoft 正版登录，外置账户到其服务器网站改）。
 - **外置登录（authlib-injector）**：填入合法 Yggdrasil 服务器地址（如 LittleSkin 等皮肤站/社区服务器，强制 https）登录，支持角色选择，启动自动下载校验 authlib-injector 并 `-javaagent` 注入。密码不保存；**不支持离线/盗版绕过**。
 - **启动**：正确构造 classpath、展开 `arguments.jvm/game` 模板变量（兼容旧版 `minecraftArguments`），内存/JVM 参数/游戏目录可设置，游戏日志实时显示并写入 `<游戏目录>/logs/mc-launcher-latest.log`。
-- **GUI + CLI**：PySide6/Qt 界面（设计研究与审计见 DESIGN.md §10、§11）——浅色/深色双主题（默认跟随系统，设置页可切换并记住选择）：CurseForge App 式布局：纯白/纯黑双主题、CF 橙唯一强调色、最左窄图标栏 + 次左「我的版本/实例」列表栏 + 主区封面卡网格与橙色 Play；Minecraft 性格保留在方块封面、带矿石与基岩的地层剖面与黄色标语里。一级导航 5 项（启动 / 内容 / 实例 / 联机 / 设置，原 17 页功能下沉为页内二级标签），主页读真实已安装版本/实例/最近游玩/公告，空状态给入口。旧 Tkinter 界面保留，`python -m mc_launcher --tk` 可强制使用，Qt 不可用时自动回退。同时提供命令行入口便于调试与脚本化。界面设计方法采用 [unslop](https://github.com/heydamir/unslop)（Damir Sokolovsky @heydamir，CC BY 4.0）。
+- **GUI + CLI**：PySide6/Qt 界面（v0.23 照 PCL2 的样子，见 DESIGN.md §12）——顶部蓝色标题栏（启动/下载/联机/设置/更多，白色胶囊选中态，无边框窗口），启动页左侧白色启动面板（头像/登录/版本/蓝色「启动游戏」）+ 右侧浅蓝底白色卡片，其余页左侧白色分类列表 + 右侧卡片内容；浅色/深色双主题（默认跟随系统，设置页可切换）。原 17 页功能全部保留，主页读真实已安装版本/实例/最近游玩/公告。旧 Tkinter 界面保留，`python -m mc_launcher --tk` 可强制使用，Qt 不可用时自动回退。同时提供命令行入口便于调试与脚本化。界面设计方法采用 [unslop](https://github.com/heydamir/unslop)（Damir Sokolovsky @heydamir，CC BY 4.0）。
 - **首页与主题**：公告优先读游戏目录 `NOTICE.md`、可联网取 GitHub Release 摘要；旧 Tkinter 界面的主题系统（强调色/背景图）仍在 `--tk` 模式可用。
 - **下载管理/日志/清理**：下载页任务列表（进行中引擎状态 + 历史批次完成/失败/取消记录）；日志查看器（launcher/game/crash/JVM 日志列表、关键词与级别过滤搜索、导出自动脱敏）；垃圾清理（旧日志/崩溃报告/`.part`/缓存扫描大小、勾选清理、删除前复核类别防误删存档与版本文件）。
 - **整合包一键安装**：Modrinth `.mrpack` 解析安装（sha1/sha512 校验、env 客户端/服务端过滤、overrides/client-overrides 解压防路径穿越、按依赖自动装 Minecraft/Fabric/Forge/NeoForge/Quilt 并创建实例）；本地 zip 导入自动识别 mrpack / CurseForge `manifest.json` / 普通 `.minecraft` 结构。CurseForge 文件无直链时需 API key（环境变量 `CURSEFORGE_API_KEY`）走官方 API，否则生成 `pending-downloads.json` 待下载清单，不瞎猜地址。
@@ -219,7 +219,7 @@ mc_launcher/
   shortcuts.py    桌面快捷方式（lnk/bat/url/command/desktop）
   i18n.py         英文 i18n 字符串表（zh/en，覆盖范围见模块说明）
   lan.py          联机助手（局域网发现/直连/servers.dat/P2P 预留）
-  gui_qt.py       PySide6/Qt 界面（v0.22，默认）
+  gui_qt.py       PySide6/Qt 界面（v0.23，默认）
   gui.py          Tkinter 界面（fallback，--tk）
   cli.py          命令行入口
 tests/            单元测试（python -m unittest discover -s tests -v）
