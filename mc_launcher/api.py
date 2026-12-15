@@ -1655,7 +1655,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _serve_static(self, path: str) -> None:
         dist = self.state.static_dir
-        index = dist / "index.html"
+        # index 也必须 resolve：临时目录在 macOS 是 /var -> /private/var
+        # 符号链接、Windows 是 8.3 短名，未 resolve 的 index 与
+        # resolve 后的 dist 不在同一路径形态下，根路径会被误判穿越 403。
+        index = (dist / "index.html").resolve()
         if not index.is_file():
             raise _err(404, "frontend_not_built",
                        "前端尚未构建（frontend/dist/index.html 不存在），"

@@ -21,14 +21,23 @@ def default_game_dir() -> Path:
 
 
 def default_config_path() -> Path:
-    """启动器自身配置位置（与游戏目录分开）。"""
-    system = platform.system()
-    if system == "Windows":
-        base = Path(os.environ.get("APPDATA", Path.home()))
-    elif system == "Darwin":
-        base = Path.home() / "Library" / "Application Support"
+    """启动器自身配置位置（与游戏目录分开）。
+
+    显式设置 XDG_CONFIG_HOME 时全平台优先采用（便于测试隔离与
+    高级用户自定位置）；未设置时用各平台惯例目录。accounts /
+    instances / servers 等存储都派生自此路径的父目录，一并生效。
+    """
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg:
+        base = Path(xdg).expanduser()
     else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        system = platform.system()
+        if system == "Windows":
+            base = Path(os.environ.get("APPDATA", Path.home()))
+        elif system == "Darwin":
+            base = Path.home() / "Library" / "Application Support"
+        else:
+            base = Path.home() / ".config"
     return base / "mc-launcher" / "config.json"
 
 

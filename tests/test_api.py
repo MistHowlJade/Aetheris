@@ -35,10 +35,16 @@ class ApiTestCase(unittest.TestCase):
         (self.dist / "assets" / "app.js").write_text(
             "console.log(1)", encoding="utf-8")
         self.game_dir.mkdir(parents=True)
+        # 全平台隔离：HOME/XDG（Linux/macOS）+ APPDATA/USERPROFILE
+        # （Windows 的 Path.home 与默认目录走这两个变量，只设 HOME
+        # 会让配置/账户写进 runner 真实目录并跨测试污染）。
         self._env = {k: os.environ.get(k)
-                     for k in ("HOME", "XDG_CONFIG_HOME")}
+                     for k in ("HOME", "XDG_CONFIG_HOME",
+                               "APPDATA", "USERPROFILE")}
         os.environ["HOME"] = str(self.home)
+        os.environ["USERPROFILE"] = str(self.home)
         os.environ["XDG_CONFIG_HOME"] = str(self.home / ".config")
+        os.environ["APPDATA"] = str(self.home / "AppData" / "Roaming")
         self.addCleanup(self._restore_env)
         self.server = api.make_server(port=0, token=TOKEN,
                                       static_dir=self.dist)
@@ -172,6 +178,22 @@ class TestAuthAndConfig(ApiTestCase):
         self.assertNotIn("unknown_field", saved)
 
 
+class TestConfigPathOverride(unittest.TestCase):
+    def test_xdg_config_home_wins_on_all_platforms(self):
+        # 显式 XDG_CONFIG_HOME 全平台优先，Win/Mac 测试隔离才成立
+        from mc_launcher import config
+        for system in ("Windows", "Darwin", "Linux"):
+            with mock.patch.object(config.platform, "system",
+                                   return_value=system), \
+                    mock.patch.dict(
+                        os.environ,
+                        {"XDG_CONFIG_HOME": "/tmp/xdg-test"}):
+                self.assertEqual(
+                    config.default_config_path(),
+                    Path("/tmp/xdg-test/mc-launcher/config.json"),
+                    system)
+
+
 class TestStatic(ApiTestCase):
     def test_index_and_spa_fallback(self):
         status, body = self.request("GET", "/", raw=True)
@@ -188,6 +210,32 @@ class TestStatic(ApiTestCase):
         status, data = self.request("GET", "/assets/missing.js")
         self.assertEqual(status, 404)
         self.assertEqual(data["error"]["code"], "not_found")
+
+    def test_index_via_symlinked_dist_dir(self):
+        # macOS 临时目录 /var->/private/var、Windows 8.3 短名：
+        # static_dir 经符号链接时根路径不能被误判为路径穿越
+        link = Path(self.tmp.name) / "dist-link"
+        try:
+            link.symlink_to(self.dist, target_is_directory=True)
+        except OSError:
+            self.skipTest("当前环境不允许创建符号链接")
+        server = api.make_server(port=0, token=TOKEN, static_dir=link)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.05),
+            daemon=True)
+        thread.start()
+        try:
+            for path in ("/", "/instances/detail"):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{path}")
+                req.add_header(api.TOKEN_HEADER, TOKEN)
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    self.assertEqual(resp.status, 200, path)
+                    self.assertIn(b"aetheris-spa", resp.read())
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_path_traversal_blocked(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port,
@@ -280,8 +328,13 @@ class TestLaunchChecks(ApiTestCase):
 
     def test_not_logged_in_then_java_then_login_required(self):
         self._fake_installed_version()
-        status, data = self.request("POST", "/api/launch",
-                                    {"version": "1.21.4"})
+        # 即使本机只有旧 Java，未登录也应先报 not_logged_in
+        # （检查顺序 版本->账户->Java，不依赖 runner 的 Java 环境）
+        old_java = JavaInfo(path="/usr/bin/java", version="1.8.0",
+                            major=8)
+        with mock.patch.object(api, "find_java", return_value=old_java):
+            status, data = self.request("POST", "/api/launch",
+                                        {"version": "1.21.4"})
         self.assertEqual(status, 409)
         self.assertEqual(data["error"]["code"], "not_logged_in")
 
@@ -425,7 +478,8 @@ class TestContentServersOptionsAccounts(ApiTestCase):
 class TestServeEntrypoint(unittest.TestCase):
     def test_serve_prints_port_token_json(self):
         with tempfile.TemporaryDirectory() as tmp:
-            env = dict(os.environ, HOME=tmp,
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp,
+                       APPDATA=str(Path(tmp) / "AppData" / "Roaming"),
                        XDG_CONFIG_HOME=str(Path(tmp) / ".config"))
             proc = subprocess.Popen(
                 [sys.executable, "-m", "mc_launcher", "serve",
@@ -452,7 +506,8 @@ class TestServeEntrypoint(unittest.TestCase):
                 proc.stderr.close()
 
     def _spawn_serve(self, tmp, extra_args=()):
-        env = dict(os.environ, HOME=tmp,
+        env = dict(os.environ, HOME=tmp, USERPROFILE=tmp,
+                   APPDATA=str(Path(tmp) / "AppData" / "Roaming"),
                    XDG_CONFIG_HOME=str(Path(tmp) / ".config"))
         proc = subprocess.Popen(
             [sys.executable, "-m", "mc_launcher", "serve",

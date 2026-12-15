@@ -22,6 +22,11 @@
   `AETHERIS_FRONTEND_DIST` > PyInstaller 冻结目录 > 仓库 `frontend/dist`。
 - 真端到端体验修复：静态子资源 401 白屏（cookie 方案）、已禁用数据包
   启停/删除 404、favicon 404、性能推荐文案空格。
+- CI 跨平台修复（run #31 Win/Mac test_api 失败）：静态根路径 index
+  未 resolve，在 macOS 符号链接/Windows 8.3 短名临时目录下被误判
+  路径穿越 403；`XDG_CONFIG_HOME` 改为全平台优先，配置/账户等
+  存储在 Win/Mac 也能隔离（此前写进 runner 真实目录跨测试污染，
+  导致 version_not_selected / not_logged_in 断言被旧状态干扰）。
 
 ## v0.24.0（2026-12-15）
 - 深度 QA（Xvfb 真窗口逐页操作 + 边界测试）找 bug 并全修：
