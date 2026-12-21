@@ -84,7 +84,7 @@ export function Lan() {
           }
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="panel list-rows">
           {found.map((row, i) => {
             const addr = addressOf(row);
             return (
@@ -274,7 +274,7 @@ export function Servers() {
           desc="在上方添加一个服务器地址，之后可以一键测速和加入。"
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="panel list-rows">
           {servers.map((row, i) => {
             const addr = addressOf(row);
             const info = pings[addr];
@@ -289,7 +289,7 @@ export function Servers() {
                 key={s(row, 'name') || addr || i}
                 icon={
                   icon ? (
-                    <img src={icon} alt="" className="h-9 w-9 rounded-xl" />
+                    <img src={icon} alt="" className="h-9 w-9 rounded-md" />
                   ) : (
                     <Server size={16} />
                   )

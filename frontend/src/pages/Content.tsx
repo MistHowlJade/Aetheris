@@ -67,7 +67,7 @@ function ModrinthResults({
     return <EmptyState title="Modrinth 上没有找到相关结果" desc="换个关键词试试。" />;
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="panel list-rows">
       {hits.map((hit, i) => {
         const id = s(hit, 'slug', 'project_id');
         const downloads = n(hit, 'downloads');
@@ -192,7 +192,7 @@ export function Modpacks() {
     setBusy('import');
     try {
       await api.post('/api/modpack/import', { path: path.trim() });
-      toast('已开始导入整合包，进度见下方', 'success');
+      toast('已开始导入整合包，进度见底部状态栏', 'success');
       instancesQ.reload();
     } catch (e) {
       toast(errMsg(e), 'error');
@@ -319,7 +319,7 @@ export function Modpacks() {
             }
           />
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="panel list-rows">
             {instances.map((inst, i) => (
               <RowItem
                 key={s(inst, 'name') || i}
@@ -396,21 +396,12 @@ export function Mods() {
         title="Mod 与资源"
         desc="管理游戏目录的 Mod、资源包与光影包，开关即时生效。"
       />
-      <div className="glass-soft mb-4 inline-flex rounded-full p-1" role="tablist">
+      <div className="segmented mb-3" role="tablist">
         {CONTENT_KINDS.map(([key, label]) => (
           <button
             key={key}
             role="tab"
             aria-selected={kind === key}
-            className="rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors"
-            style={
-              kind === key
-                ? {
-                    background: 'var(--active-pill)',
-                    boxShadow: '0 1px 4px rgba(0,0,0,0.12)',
-                  }
-                : { color: 'var(--text-2)' }
-            }
             onClick={() => setKind(key)}
           >
             {label}
@@ -428,7 +419,7 @@ export function Mods() {
           desc={`在下方从 Modrinth 搜索添加，或把文件放入游戏目录的 ${kind} 文件夹。`}
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="panel list-rows">
           {items.map((row, i) => {
             const name = s(row, 'name');
             const enabled = b(row, 'enabled');
@@ -468,7 +459,7 @@ export function Mods() {
       )}
 
       <Card className="mt-4">
-        <CardTitle>从 Modrinth 添加{kindLabel}</CardTitle>
+        <CardTitle>从 Modrinth 添加 {kindLabel}</CardTitle>
         <SearchBox placeholder={`搜索${kindLabel}名称`} onSubmit={setQuery} />
         {query && (
           <div className="mt-4">
@@ -481,7 +472,7 @@ export function Mods() {
                   project: s(hit, 'slug', 'project_id'),
                   kind,
                 });
-                toast('已开始下载，进度见主页', 'success');
+                toast('已开始下载，进度见底部状态栏', 'success');
                 window.setTimeout(q.reload, 3000);
               }}
             />
@@ -607,7 +598,7 @@ export function Datapacks() {
           }
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="panel list-rows">
           {packs.map((row, i) => {
             const name = s(row, 'name');
             const enabled = b(row, 'enabled');

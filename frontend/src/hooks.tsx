@@ -165,8 +165,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
     } catch {
       return;
     }
-    es.onopen = () => setConnected(true);
-    es.onerror = () => setConnected(false);
+    // closed 守卫：StrictMode 下第一条连接的 onerror 可能晚于
+    // 第二条的 onopen 到达，不能把已连接状态覆盖回未连接。
+    es.onopen = () => {
+      if (!closed) setConnected(true);
+    };
+    es.onerror = () => {
+      if (!closed) setConnected(false);
+    };
     const onEvent = (ev: MessageEvent) => {
       if (closed) return;
       let parsed: unknown;
@@ -234,8 +240,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
           {toasts.map((t) => (
             <div
               key={t.id}
-              className="glass-strong rounded-full px-4 py-2 text-[13px] font-medium"
+              className="panel px-3.5 py-2 text-[13px] font-medium"
               style={{
+                boxShadow: 'var(--overlay-shadow)',
                 color:
                   t.kind === 'error'
                     ? 'var(--danger)'

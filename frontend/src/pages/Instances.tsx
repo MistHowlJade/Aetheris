@@ -38,7 +38,7 @@ import {
   PageHeader,
   RowItem,
   SkeletonRows,
-  spring,
+  ease,
 } from '../components/ui';
 
 // api.py: GET /api/instances -> {instances:[{name,game_version,loader,
@@ -207,78 +207,70 @@ export function Instances() {
           desc="在上方新建一个，或去整合包页导入整合包生成实例。"
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="panel list-rows">
           {instances.map((inst, i) => {
             const instName = s(inst, 'name');
             const isCurrent = instName === q.data?.active;
             return (
-              <motion.div
+              <RowItem
                 key={instName || i}
-                layout
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={spring}
-                className="glass rounded-3xl p-5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div
-                    className="flex h-10 w-10 items-center justify-center rounded-2xl"
-                    style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                  >
-                    <Boxes size={19} />
-                  </div>
-                  {isCurrent && <Badge tone="accent">当前实例</Badge>}
-                </div>
-                <h3 className="mt-3 truncate text-[16px] font-semibold">
-                  {instName || '未命名实例'}
-                </h3>
-                <p
-                  className="mt-1 text-[12.5px]"
-                  style={{ color: 'var(--text-2)' }}
-                >
-                  {[
+                icon={<Boxes size={15} />}
+                selected={isCurrent}
+                title={
+                  <span className="flex items-center gap-2">
+                    {instName || '未命名实例'}
+                    {isCurrent && <Badge tone="accent">当前实例</Badge>}
+                  </span>
+                }
+                sub={
+                  [
                     s(inst, 'game_version'),
                     s(inst, 'loader') && s(inst, 'loader') !== 'vanilla'
                       ? `${s(inst, 'loader')} ${s(inst, 'loader_version')}`.trim()
                       : '原版',
                     n(inst, 'memory_mb') ? `${n(inst, 'memory_mb')} MB` : '',
                     b(inst, 'isolated') ? '版本隔离' : '',
+                    s(inst, 'last_played')
+                      ? `上次游玩 ${fmtTime(s(inst, 'last_played'))}`
+                      : '',
                   ]
                     .filter(Boolean)
-                    .join(' · ') || '—'}
-                </p>
-                <div className="mt-4 flex gap-2">
-                  <button
-                    className="btn btn-primary btn-sm flex-1"
-                    disabled={busy === instName}
-                    onClick={() => launchInstance(inst)}
-                  >
-                    {busy === instName ? (
-                      <Loader2 size={13} className="spin" />
-                    ) : (
-                      <Play size={13} fill="currentColor" />
-                    )}
-                    启动
-                  </button>
-                  {!isCurrent && (
+                    .join(' · ') || '—'
+                }
+                right={
+                  <>
                     <button
-                      className="btn btn-sm flex-1"
+                      className="btn btn-primary btn-sm"
                       disabled={busy === instName}
-                      onClick={() => setCurrent(inst)}
+                      onClick={() => launchInstance(inst)}
                     >
-                      设为当前
+                      {busy === instName ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : (
+                        <Play size={13} fill="currentColor" />
+                      )}
+                      启动
                     </button>
-                  )}
-                  <button
-                    className="btn btn-sm btn-danger !px-2"
-                    aria-label="删除实例"
-                    disabled={busy === instName}
-                    onClick={() => remove(inst)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </motion.div>
+                    {!isCurrent && (
+                      <button
+                        className="btn btn-sm"
+                        disabled={busy === instName}
+                        onClick={() => setCurrent(inst)}
+                      >
+                        设为当前
+                      </button>
+                    )}
+                    <button
+                      className="btn btn-sm btn-danger !px-1.5"
+                      aria-label="删除实例"
+                      disabled={busy === instName}
+                      onClick={() => remove(inst)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                }
+              />
             );
           })}
         </div>
@@ -410,7 +402,7 @@ export function Worlds() {
           }
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="panel list-rows">
           {worlds.map((w, i) => {
             const name = s(w, 'name');
             const info = asRow(w.info);
@@ -473,7 +465,7 @@ export function Worlds() {
             暂无备份。在上方世界行点「备份」生成 zip 备份。
           </p>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="panel list-rows">
             {backups.map((bk, i) => {
               const name = s(bk, 'name');
               const size = n(bk, 'size');
@@ -564,11 +556,7 @@ export function Screenshots() {
         }
       />
       {q.loading && !q.data ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="skeleton aspect-video rounded-3xl" />
-          ))}
-        </div>
+        <SkeletonRows rows={5} />
       ) : q.error && !q.data ? (
         <ErrorState message={q.error} onRetry={q.reload} />
       ) : shots.length === 0 ? (
@@ -582,7 +570,7 @@ export function Screenshots() {
           }
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="panel list-rows">
           {shots.map((shot, i) => {
             const name = s(shot, 'name') || `截图 ${i + 1}`;
             const src = withToken(
@@ -593,60 +581,59 @@ export function Screenshots() {
             const width = n(shot, 'width');
             const height = n(shot, 'height');
             return (
-              <motion.div
-                key={name + i}
-                layout
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={spring}
-                className="glass group overflow-hidden rounded-3xl"
-              >
-                <a href={src} target="_blank" rel="noreferrer" className="block">
-                  <div
-                    className="flex aspect-video items-center justify-center overflow-hidden"
-                    style={{ background: 'var(--control)' }}
-                  >
-                    {!broken.has(name) ? (
-                      <img
-                        src={src}
-                        alt={name}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                        onError={() =>
-                          setBroken((prev) => new Set(prev).add(name))
-                        }
-                      />
-                    ) : (
-                      <ImageOff size={22} style={{ color: 'var(--text-3)' }} />
-                    )}
-                  </div>
+              <div key={name + i} className="flex items-center gap-3 px-3.5 py-2.5">
+                <a
+                  href={src}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex flex-none items-center justify-center overflow-hidden"
+                  style={{
+                    width: 96,
+                    height: 54,
+                    borderRadius: 6,
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface-2)',
+                  }}
+                  title="查看原图"
+                >
+                  {!broken.has(name) ? (
+                    <img
+                      src={src}
+                      alt={name}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                      onError={() =>
+                        setBroken((prev) => new Set(prev).add(name))
+                      }
+                    />
+                  ) : (
+                    <ImageOff size={20} style={{ color: 'var(--text-3)' }} />
+                  )}
                 </a>
-                <div className="flex items-start justify-between gap-2 px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] font-medium">{name}</p>
-                    <p
-                      className="mt-0.5 text-[12px]"
-                      style={{ color: 'var(--text-2)' }}
-                    >
-                      {[
-                        modified ? fmtTime(modified) : '',
-                        width && height ? `${width}×${height}` : '',
-                        size != null ? fmtBytes(size) : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  </div>
-                  <button
-                    className="btn btn-sm btn-danger !px-2"
-                    aria-label="删除截图"
-                    disabled={busy === name}
-                    onClick={() => remove(s(shot, 'name'))}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium">{name}</p>
+                  <p className="mt-0.5 text-[12px]" style={{ color: 'var(--text-2)' }}>
+                    {[
+                      modified ? fmtTime(modified) : '',
+                      width && height ? `${width}×${height}` : '',
+                      size != null ? fmtBytes(size) : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
                 </div>
-              </motion.div>
+                <a className="btn btn-sm" href={src} target="_blank" rel="noreferrer">
+                  查看原图
+                </a>
+                <button
+                  className="btn btn-sm btn-danger !px-1.5"
+                  aria-label="删除截图"
+                  disabled={busy === name}
+                  onClick={() => remove(s(shot, 'name'))}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             );
           })}
         </div>

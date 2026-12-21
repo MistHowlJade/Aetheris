@@ -357,6 +357,8 @@ def _merged_version_json(game_dir: Path, version_id: str) -> dict | None:
 
 
 def _installed_versions(game_dir: Path) -> list[dict]:
+    from .experience import LaunchHistory
+    last_played = LaunchHistory().last_played()
     versions_dir = game_dir / "versions"
     result = []
     if not versions_dir.is_dir():
@@ -373,8 +375,11 @@ def _installed_versions(game_dir: Path) -> list[dict]:
             "inherits_from": data.get("inheritsFrom", ""),
             "release_time": data.get("releaseTime", ""),
             "installed": is_installed(game_dir, child.name),
+            "last_played": last_played.get(child.name, ""),
         })
+    # 最近游玩在前，其余按 id
     result.sort(key=lambda v: v["id"].lower())
+    result.sort(key=lambda v: v["last_played"], reverse=True)
     return result
 
 
@@ -610,6 +615,29 @@ def dispatch(state: ApiState, method: str, segments: list[str],
     if seg == ["api", "health"] and method == "GET":
         return 200, {"ok": True, "name": "aetheris",
                      "version": __version__}
+    if seg == ["api", "status"] and method == "GET":
+        # 状态栏聚合：版本 / Java / 游戏运行 / 任务计数（真实状态）
+        java = find_java(cfg.java_path)
+        with state.lock:
+            tasks = list(state.tasks.values())
+        return 200, {
+            "version": __version__,
+            "java": ({"found": True, "major": java.major,
+                      "version": java.version, "path": java.path}
+                     if java else {"found": False}),
+            "game_running": any(t.kind == "launch"
+                                and t.status == "running" for t in tasks),
+            "running_tasks": sum(1 for t in tasks
+                                 if t.status == "running"),
+        }
+    if seg == ["api", "history", "recent"] and method == "GET":
+        from .experience import LaunchHistory
+        history = LaunchHistory()
+        limit = max(1, min(50, _int(_q(query, "limit"), 10)))
+        return 200, {
+            "records": [to_jsonable(r) for r in history.recent(limit)],
+            "stats": history.stats(),
+        }
     if seg == ["api", "config"]:
         if method == "GET":
             return 200, {"config": to_jsonable(cfg)}
@@ -761,9 +789,19 @@ def dispatch(state: ApiState, method: str, segments: list[str],
     if seg == ["api", "instances"]:
         store = state.instances()
         if method == "GET":
+            from .experience import LaunchHistory
+            history = LaunchHistory()
+            last_played = history.last_played()
+            play_seconds = history.play_seconds_by("instance")
             active = store.active()
+            items = []
+            for inst in store.list():
+                item = inst.to_dict()
+                item["last_played"] = last_played.get(inst.name, "")
+                item["play_seconds"] = play_seconds.get(inst.name, 0)
+                items.append(item)
             return 200, {
-                "instances": [i.to_dict() for i in store.list()],
+                "instances": items,
                 "active": active.name if active else ""}
         if method == "POST":
             _require(body, "name")

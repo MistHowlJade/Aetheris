@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Download, Loader2, RefreshCw, Search, Wrench } from 'lucide-react';
+import { Check, Download, Loader2, RefreshCw, Search, Wrench, X } from 'lucide-react';
 import { api, asList, asRow, b, errMsg, n, s, type Row } from '../api';
 import { useApi, useToast } from '../hooks';
 import {
@@ -88,7 +88,7 @@ export function LaunchSettings() {
     try {
       // POST /api/java/download {major} -> 202 {task_id}，进度走 SSE
       await api.post('/api/java/download', { major });
-      toast(`开始下载 Java ${major}，进度见主页/下载页`, 'success');
+      toast(`开始下载 Java ${major}，进度见底部状态栏`, 'success');
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {
@@ -149,7 +149,7 @@ export function LaunchSettings() {
                 />
               </Field>
               {candidates.length > 0 && (
-                <div className="flex flex-col gap-2">
+                <div className="panel list-rows">
                   {candidates.map((path) => (
                     <RowItem
                       key={path}
@@ -310,6 +310,8 @@ const LOADERS = [
   ['liteloader', 'LiteLoader'],
 ] as const;
 
+const PAGE_SIZE = 25;
+
 export function Downloads() {
   const toast = useToast();
   const [filter, setFilter] = useState<Filter>('release');
@@ -317,6 +319,8 @@ export function Downloads() {
   const [loader, setLoader] = useState<string>('vanilla');
   const [loaderVersion, setLoaderVersion] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   const versionsQ = useApi(async () => {
     const [all, installed] = await Promise.all([
@@ -346,6 +350,16 @@ export function Downloads() {
     });
   }, [versionsQ.data, filter, query]);
 
+  useEffect(() => {
+    setPage(0);
+  }, [filter, query]);
+
+  const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const pageRows = list.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const detail = detailId
+    ? (versionsQ.data?.versions ?? []).find((v) => s(v, 'id') === detailId)
+    : undefined;
+
   async function install(version: string) {
     if (
       (loader === 'forge' || loader === 'neoforge') &&
@@ -361,7 +375,7 @@ export function Downloads() {
         loader,
         loader_version: loaderVersion.trim() || undefined,
       });
-      toast(`开始下载 ${version}，进度见下方`, 'success');
+      toast(`开始下载 ${version}，进度见底部状态栏`, 'success');
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {
@@ -373,7 +387,7 @@ export function Downloads() {
     setBusy('repair' + version);
     try {
       await api.post('/api/versions/repair', { version });
-      toast(`开始修复 ${version}，进度见下方`, 'success');
+      toast(`开始修复 ${version}，进度见底部状态栏`, 'success');
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {
@@ -382,6 +396,44 @@ export function Downloads() {
   }
 
   const latestRelease = versionsQ.data?.latestRelease ?? '';
+  const isInstalled = (v: Row) =>
+    b(v, 'installed') || (versionsQ.data?.installedIds.has(s(v, 'id')) ?? false);
+
+  const detailActions = (v: Row) => {
+    const id = s(v, 'id');
+    return isInstalled(v) ? (
+      <>
+        <Badge tone="success">
+          <Check size={12} /> 已安装
+        </Badge>
+        <button
+          className="btn btn-sm"
+          disabled={busy === 'repair' + id}
+          onClick={() => repair(id)}
+        >
+          {busy === 'repair' + id ? (
+            <Loader2 size={13} className="spin" />
+          ) : (
+            <Wrench size={13} />
+          )}
+          修复
+        </button>
+      </>
+    ) : (
+      <button
+        className="btn btn-sm"
+        disabled={busy === 'install' + id}
+        onClick={() => install(id)}
+      >
+        {busy === 'install' + id ? (
+          <Loader2 size={13} className="spin" />
+        ) : (
+          <Download size={13} />
+        )}
+        安装
+      </button>
+    );
+  };
 
   return (
     <div>
@@ -389,7 +441,7 @@ export function Downloads() {
         title="下载版本"
         desc={
           latestRelease
-            ? `最新正式版 ${latestRelease}。下载进度通过实时推送显示。`
+            ? `最新正式版 ${latestRelease}。下载进度在底部状态栏，点击可展开任务面板。`
             : '选择要安装的 Minecraft 版本。'
         }
         actions={
@@ -399,12 +451,9 @@ export function Downloads() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div
-          className="glass-soft flex rounded-full p-1"
-          role="tablist"
-          aria-label="版本类型"
-        >
+      {/* 工具栏 */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="segmented" role="tablist" aria-label="版本类型">
           {(
             [
               ['release', '正式版'],
@@ -416,15 +465,6 @@ export function Downloads() {
               key={key}
               role="tab"
               aria-selected={filter === key}
-              className="rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors"
-              style={
-                filter === key
-                  ? {
-                      background: 'var(--active-pill)',
-                      boxShadow: '0 1px 4px rgba(0,0,0,0.12)',
-                    }
-                  : { color: 'var(--text-2)' }
-              }
               onClick={() => setFilter(key)}
             >
               {label}
@@ -459,11 +499,11 @@ export function Downloads() {
         <div className="relative min-w-52 flex-1 sm:max-w-xs">
           <Search
             size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
             style={{ color: 'var(--text-3)' }}
           />
           <input
-            className="input w-full !pl-9"
+            className="input w-full !pl-8"
             placeholder="搜索版本号，如 1.21"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -471,85 +511,188 @@ export function Downloads() {
         </div>
       </div>
 
-      <div className="mb-4">
+      <div className="mb-3">
         <TaskList />
       </div>
 
-      {versionsQ.loading && !versionsQ.data ? (
-        <SkeletonRows rows={6} />
-      ) : versionsQ.error && !versionsQ.data ? (
-        <ErrorState message={versionsQ.error} onRetry={versionsQ.reload} />
-      ) : list.length === 0 ? (
-        <EmptyState
-          title="没有符合条件的版本"
-          desc="换个关键词或切换版本类型试试。"
-        />
-      ) : (
-        <div className="flex flex-col gap-2">
-          {list.slice(0, 120).map((v) => {
-            const id = s(v, 'id');
-            const type = s(v, 'type') || 'release';
-            const date = s(v, 'release_time').slice(0, 10);
-            const installed =
-              b(v, 'installed') || versionsQ.data?.installedIds.has(id);
-            return (
-              <RowItem
-                key={id}
-                title={
-                  <span className="flex items-center gap-2">
-                    <span className="tnum">{id}</span>
-                    {id === latestRelease && <Badge tone="accent">最新正式版</Badge>}
-                    {type === 'snapshot' && <Badge>快照</Badge>}
-                  </span>
-                }
-                sub={date ? `发布于 ${date}` : undefined}
-                right={
-                  installed ? (
-                    <>
-                      <Badge tone="success">
-                        <Check size={12} /> 已安装
-                      </Badge>
-                      <button
-                        className="btn btn-sm"
-                        disabled={busy === 'repair' + id}
-                        onClick={() => repair(id)}
-                      >
-                        {busy === 'repair' + id ? (
-                          <Loader2 size={13} className="spin" />
-                        ) : (
-                          <Wrench size={13} />
-                        )}
-                        修复
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      className="btn btn-sm"
-                      disabled={busy === 'install' + id}
-                      onClick={() => install(id)}
-                    >
-                      {busy === 'install' + id ? (
-                        <Loader2 size={13} className="spin" />
-                      ) : (
-                        <Download size={13} />
-                      )}
-                      安装
-                    </button>
-                  )
-                }
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          {versionsQ.loading && !versionsQ.data ? (
+            <SkeletonRows rows={8} />
+          ) : versionsQ.error && !versionsQ.data ? (
+            <ErrorState message={versionsQ.error} onRetry={versionsQ.reload} />
+          ) : list.length === 0 ? (
+            <div className="panel">
+              <EmptyState
+                title="没有符合条件的版本"
+                desc="换个关键词或切换版本类型试试；若一直为空，可能是版本清单下载失败，点右上角刷新重试。"
               />
-            );
-          })}
-          {list.length > 120 && (
-            <p
-              className="py-2 text-center text-[12.5px]"
-              style={{ color: 'var(--text-2)' }}
-            >
-              共 {list.length} 个版本，仅显示前 120 个，用搜索缩小范围。
-            </p>
+            </div>
+          ) : (
+            <>
+              {/* 版本表：表头 + 行 */}
+              <div className="panel overflow-hidden">
+                <div
+                  className="grid items-center gap-3 px-3.5 py-2 text-[11.5px] font-semibold"
+                  style={{
+                    gridTemplateColumns: '1fr 90px 110px 150px',
+                    color: 'var(--text-3)',
+                    background: 'var(--surface-2)',
+                    borderBottom: '1px solid var(--border)',
+                  }}
+                >
+                  <span>版本</span>
+                  <span>类型</span>
+                  <span>发布日期</span>
+                  <span className="text-right">操作</span>
+                </div>
+                <div className="list-rows">
+                  {pageRows.map((v) => {
+                    const id = s(v, 'id');
+                    const type = s(v, 'type') || 'release';
+                    return (
+                      <div
+                        key={id}
+                        className="grid cursor-pointer items-center gap-3 px-3.5 py-2"
+                        style={{
+                          gridTemplateColumns: '1fr 90px 110px 150px',
+                          background:
+                            detailId === id ? 'var(--accent-soft)' : undefined,
+                        }}
+                        onClick={() => setDetailId(id)}
+                        onMouseEnter={(e) => {
+                          if (detailId !== id)
+                            e.currentTarget.style.background = 'var(--hover)';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.background =
+                            detailId === id ? 'var(--accent-soft)' : '';
+                        }}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="tnum truncate text-[13px] font-medium">
+                            {id}
+                          </span>
+                          {id === latestRelease && (
+                            <Badge tone="accent">最新正式版</Badge>
+                          )}
+                        </span>
+                        <span style={{ color: 'var(--text-2)' }}>
+                          {type === 'snapshot' ? '快照版' : '正式版'}
+                        </span>
+                        <span className="tnum" style={{ color: 'var(--text-2)' }}>
+                          {s(v, 'release_time').slice(0, 10) || '—'}
+                        </span>
+                        <span
+                          className="flex items-center justify-end gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {detailActions(v)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              {/* 分页 */}
+              <div
+                className="mt-2 flex items-center justify-between text-[12px]"
+                style={{ color: 'var(--text-2)' }}
+              >
+                <span className="tnum">
+                  共 {list.length} 个版本 · 第 {page + 1} / {pageCount} 页
+                </span>
+                <span className="flex gap-1.5">
+                  <button
+                    className="btn btn-sm"
+                    disabled={page === 0}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  >
+                    上一页
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    disabled={page >= pageCount - 1}
+                    onClick={() =>
+                      setPage((p) => Math.min(pageCount - 1, p + 1))
+                    }
+                  >
+                    下一页
+                  </button>
+                </span>
+              </div>
+            </>
           )}
         </div>
-      )}
+
+        {/* 右侧详情抽屉 */}
+        {detail && (
+          <aside
+            className="panel sticky top-0 w-[260px] flex-none p-4 max-lg:hidden"
+            aria-label="版本详情"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="tnum text-[18px] font-semibold leading-tight">
+                {s(detail, 'id')}
+              </h2>
+              <button
+                className="btn btn-sm !px-1.5"
+                aria-label="关闭详情"
+                onClick={() => setDetailId(null)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <dl className="mt-3 flex flex-col gap-2 text-[12.5px]">
+              <div className="flex justify-between gap-2">
+                <dt style={{ color: 'var(--text-2)' }}>类型</dt>
+                <dd>{s(detail, 'type') === 'snapshot' ? '快照版' : '正式版'}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt style={{ color: 'var(--text-2)' }}>发布日期</dt>
+                <dd className="tnum">
+                  {s(detail, 'release_time').slice(0, 10) || '清单未提供'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt style={{ color: 'var(--text-2)' }}>安装状态</dt>
+                <dd>{isInstalled(detail) ? '已安装' : '未安装'}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt style={{ color: 'var(--text-2)' }}>加载器</dt>
+                <dd>
+                  {LOADERS.find(([k]) => k === loader)?.[1] ?? loader}
+                  {loaderVersion.trim() ? ` ${loaderVersion.trim()}` : ''}
+                </dd>
+              </div>
+            </dl>
+            <div className="mt-4 flex flex-col gap-2">
+              {isInstalled(detail) ? (
+                <button
+                  className="btn"
+                  disabled={busy === 'repair' + s(detail, 'id')}
+                  onClick={() => repair(s(detail, 'id'))}
+                >
+                  <Wrench size={14} /> 修复此版本
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  disabled={busy === 'install' + s(detail, 'id')}
+                  onClick={() => install(s(detail, 'id'))}
+                >
+                  <Download size={14} /> 安装此版本
+                </button>
+              )}
+              <p className="text-[11.5px]" style={{ color: 'var(--text-2)' }}>
+                {isInstalled(detail)
+                  ? '修复会校验并补齐缺失的游戏文件，不影响存档。'
+                  : '安装会下载游戏本体与资源文件，进度见底部状态栏，可随时取消。'}
+              </p>
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

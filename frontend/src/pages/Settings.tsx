@@ -222,7 +222,7 @@ export function Accounts() {
                 <p className="text-[13.5px] leading-relaxed" style={{ color: 'var(--text-2)' }}>
                   打开下面的链接，输入验证码并登录你的 Microsoft 账户，完成后这里会自动更新。
                 </p>
-                <div className="glass-soft flex items-center justify-between rounded-2xl px-4 py-3">
+                <div className="panel-2 flex items-center justify-between px-4 py-3">
                   <span className="tnum text-[22px] font-bold tracking-[0.2em]">
                     {device.userCode || '—'}
                   </span>
@@ -352,7 +352,7 @@ export function Accounts() {
               desc="在左侧登录 Microsoft 正版账户，或使用外置登录。"
             />
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="panel list-rows">
               {accounts.map((acc, i) => {
                 const id = s(acc, 'id');
                 const name = s(acc, 'name');
@@ -831,7 +831,7 @@ export function Performance() {
 
           <Card>
             <CardTitle>JVM 预设</CardTitle>
-            <div className="flex flex-col gap-2">
+            <div className="panel list-rows">
               {presets.map((preset) => {
                 const key = s(preset, 'preset');
                 const isCurrent = key === s(row, 'jvm_preset');
@@ -877,7 +877,7 @@ export function Performance() {
                 暂无检查结果。先在主页选择已安装版本。
               </p>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="panel list-rows">
                 {checkItems.map((item, i) => {
                   const st = CHECK_STATUS[s(item, 'status')] ?? CHECK_STATUS.info;
                   return (
@@ -950,8 +950,8 @@ export function Crash() {
           <Card>
             <div className="flex items-start gap-3">
               <div
-                className="flex h-10 w-10 flex-none items-center justify-center rounded-2xl"
-                style={{ background: 'var(--control)', color: 'var(--danger)' }}
+                className="flex h-10 w-10 flex-none items-center justify-center rounded-md"
+                style={{ background: 'var(--surface-2)', color: 'var(--danger)' }}
               >
                 <FileWarning size={19} />
               </div>
@@ -1023,8 +1023,8 @@ export function Crash() {
                 )}
                 {s(finding, 'evidence') && (
                   <pre
-                    className="scroll-area mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-2xl px-3 py-2 font-mono text-[12px] leading-relaxed"
-                    style={{ background: 'var(--control)', color: 'var(--text-2)' }}
+                    className="scroll-area mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md px-3 py-2 font-mono text-[12px] leading-relaxed"
+                    style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}
                   >
                     {s(finding, 'evidence')}
                   </pre>
@@ -1082,7 +1082,7 @@ export function Update() {
     setDownloadingJava(major);
     try {
       await api.post('/api/java/download', { major });
-      toast(`开始下载 Java ${major}，进度见下方`, 'success');
+      toast(`开始下载 Java ${major}，进度见底部状态栏`, 'success');
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {

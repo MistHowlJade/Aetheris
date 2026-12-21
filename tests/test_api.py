@@ -157,7 +157,46 @@ class TestAuthAndConfig(ApiTestCase):
         status, data = self.request("GET", "/api/health")
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
-        self.assertEqual(data["version"], "0.25.0")
+        from mc_launcher import __version__
+        self.assertEqual(data["version"], __version__)
+
+    def test_status_and_history_recent(self):
+        # v0.26 状态栏/最近游玩：真实状态，不造假数据
+        state_dir = Path(self.tmp.name) / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "history.json").write_text(json.dumps([
+            {"version": "1.21.4", "instance": "生存", "account": "a",
+             "started_at": "2026-12-20T21:30:00+08:00",
+             "finished_at": "2026-12-20T22:30:00+08:00",
+             "exit_code": 0, "duration_seconds": 3600},
+        ]), encoding="utf-8")
+        with mock.patch.dict(os.environ,
+                             {"SPRUCE_STATE_DIR": str(state_dir)}):
+            status, data = self.request("GET", "/api/status")
+            self.assertEqual(status, 200)
+            from mc_launcher import __version__
+            self.assertEqual(data["version"], __version__)
+            self.assertIn("found", data["java"])
+            self.assertFalse(data["game_running"])
+            self.assertEqual(data["running_tasks"], 0)
+
+            status, data = self.request(
+                "GET", "/api/history/recent?limit=5")
+            self.assertEqual(status, 200)
+            self.assertEqual(len(data["records"]), 1)
+            self.assertEqual(data["records"][0]["instance"], "生存")
+            self.assertEqual(data["stats"]["total_launches"], 1)
+
+            # 已装版本带 last_played（无记录为空串，不编造）
+            vdir = self.game_dir / "versions" / "1.21.4"
+            vdir.mkdir(parents=True)
+            (vdir / "1.21.4.json").write_text(json.dumps(
+                {"id": "1.21.4", "type": "release"}), encoding="utf-8")
+            (vdir / "1.21.4.jar").write_bytes(b"PK")
+            status, data = self.request("GET", "/api/versions/installed")
+            self.assertEqual(status, 200)
+            self.assertEqual(data["versions"][0]["last_played"],
+                             "2026-12-20T21:30:00+08:00")
 
     def test_config_roundtrip(self):
         status, data = self.request(
